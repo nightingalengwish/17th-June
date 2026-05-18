@@ -543,12 +543,12 @@ const styles = StyleSheet.create({
   transcriptHeader: { fontSize: 10, fontWeight: "700", color: colors.textTertiary, letterSpacing: 1.5, marginBottom: spacing.sm },
   transcriptScroll: { maxHeight: 240 },
   bubble: { borderRadius: 12, padding: 10, marginBottom: 8 },
-  bubbleUser: { backgroundColor: colors.primary, alignSelf: "flex-end", maxWidth: "85%" },
+  bubbleUser: { backgroundColor: "#FCD34D", alignSelf: "flex-end", maxWidth: "85%" },
   bubbleAi: { backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border, alignSelf: "flex-start", maxWidth: "85%" },
   bubbleRole: { fontSize: 9, fontWeight: "700", letterSpacing: 1, marginBottom: 2, opacity: 0.6, color: colors.textTertiary },
-  bubbleRoleUser: { color: "rgba(255,255,255,0.65)" },
+  bubbleRoleUser: { color: "#78350F", opacity: 0.8 },
   bubbleText: { fontSize: 13, lineHeight: 19, color: colors.textPrimary },
-  bubbleTextUser: { color: colors.primaryFg },
+  bubbleTextUser: { color: "#0F172A" },
 
   bottom: {
     borderTopWidth: 1,
