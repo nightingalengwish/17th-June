@@ -1,0 +1,117 @@
+// API client + guest-id management for Nightingale AI.
+import { storage } from "@/src/utils/storage";
+
+const BASE = process.env.EXPO_PUBLIC_BACKEND_URL || "";
+
+const GUEST_KEY = "nightingale.guest_id";
+const ADMIN_PIN_KEY = "nightingale.admin_pin";
+
+function uuid(): string {
+  // RFC4122 v4-ish lite (good enough for guest id)
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export async function getGuestId(): Promise<string> {
+  const existing = await storage.getItem<string>(GUEST_KEY, "");
+  if (existing && typeof existing === "string" && existing.length > 0) {
+    return existing;
+  }
+  const id = "g-" + uuid();
+  await storage.setItem(GUEST_KEY, id);
+  return id;
+}
+
+export async function setAdminPin(pin: string) {
+  await storage.setItem(ADMIN_PIN_KEY, pin);
+}
+export async function getAdminPin(): Promise<string> {
+  return (await storage.getItem<string>(ADMIN_PIN_KEY, "")) || "";
+}
+export async function clearAdminPin() {
+  await storage.removeItem(ADMIN_PIN_KEY);
+}
+
+async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  const url = `${BASE}/api${path}`;
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init.headers || {}),
+    },
+  });
+  if (!res.ok) {
+    const txt = await res.text();
+    throw new Error(`API ${res.status}: ${txt}`);
+  }
+  return res.json();
+}
+
+export const api = {
+  listCategories: () => request<{ categories: { key: string; label: string }[] }>("/categories"),
+  listScenarios: (params?: { category?: string; difficulty?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.category) q.append("category", params.category);
+    if (params?.difficulty) q.append("difficulty", params.difficulty);
+    const qs = q.toString();
+    return request<{ scenarios: any[] }>(`/scenarios${qs ? "?" + qs : ""}`);
+  },
+  getScenario: (id: string) => request<any>(`/scenarios/${id}`),
+  stats: (guestId: string) => request<any>(`/stats?guest_id=${encodeURIComponent(guestId)}`),
+  startSession: (scenarioId: string, guestId: string, voice = "nova") =>
+    request<any>("/sessions/start", {
+      method: "POST",
+      body: JSON.stringify({ scenario_id: scenarioId, guest_id: guestId, voice }),
+    }),
+  sessionTurn: (
+    sessionId: string,
+    payload: { guest_id: string; text?: string; audio_base64?: string; audio_format?: string; voice?: string }
+  ) =>
+    request<any>(`/sessions/${sessionId}/turn`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  endSession: (sessionId: string, guestId: string) =>
+    request<any>(`/sessions/${sessionId}/end`, {
+      method: "POST",
+      body: JSON.stringify({ guest_id: guestId }),
+    }),
+  listReports: (guestId: string) =>
+    request<{ reports: any[] }>(`/reports?guest_id=${encodeURIComponent(guestId)}`),
+  getReport: (reportId: string) => request<any>(`/reports/${reportId}`),
+  // Admin
+  adminLogin: (pin: string) =>
+    request<{ ok: boolean }>("/admin/login", {
+      method: "POST",
+      body: JSON.stringify({ pin }),
+    }),
+  adminSessions: (pin: string) =>
+    request<{ sessions: any[] }>("/admin/sessions", {
+      headers: { "X-Admin-Pin": pin },
+    }),
+  adminReports: (pin: string) =>
+    request<{ reports: any[] }>("/admin/reports", {
+      headers: { "X-Admin-Pin": pin },
+    }),
+  adminCreateScenario: (pin: string, body: any) =>
+    request<any>("/scenarios", {
+      method: "POST",
+      headers: { "X-Admin-Pin": pin },
+      body: JSON.stringify(body),
+    }),
+  adminUpdateScenario: (pin: string, id: string, body: any) =>
+    request<any>(`/scenarios/${id}`, {
+      method: "PUT",
+      headers: { "X-Admin-Pin": pin },
+      body: JSON.stringify(body),
+    }),
+  adminDeleteScenario: (pin: string, id: string) =>
+    request<any>(`/scenarios/${id}`, {
+      method: "DELETE",
+      headers: { "X-Admin-Pin": pin },
+    }),
+};
