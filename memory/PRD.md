@@ -1,50 +1,48 @@
-# Nightingale AI — Product Requirements Doc (MVP)
+# Nightingale AI — Product Requirements Doc
 
 ## Overview
-Nightingale AI ("ENGWISH AI") is a mobile-first **AI-powered spoken-English roleplay training** app. Users practise real workplace conversations — customer support, sales, travel agent, hospital reception, hotel booking, etc. — by speaking with an AI customer that stays in character. After each call, a detailed performance report is generated.
+Nightingale AI ("ENGWISH AI") is a mobile-first AI-powered spoken-English roleplay training app. Users practise real workplace conversations (customer support, sales, travel agent, hospital reception, hotel booking, etc.) by speaking with an AI customer that stays in character. After each call, a detailed performance report is generated.
 
 ## Tech Stack
-- **Frontend**: React Native Expo (SDK 54) with expo-router, TypeScript, react-native-reanimated, expo-audio (recording), @expo/vector-icons (Feather)
+- **Frontend**: React Native Expo SDK 54, expo-router, TypeScript, react-native-reanimated, expo-audio, expo-file-system/legacy, @expo/vector-icons (Feather)
 - **Backend**: FastAPI + Motor (async MongoDB)
-- **AI**:
-  - **Chat**: OpenAI GPT-4o via `emergentintegrations.LlmChat` (Emergent Universal Key)
-  - **STT**: OpenAI Whisper-1 via `emergentintegrations.OpenAISpeechToText`
-  - **TTS**: OpenAI TTS-1 (voice: nova) via `emergentintegrations.OpenAITextToSpeech`
-- **Storage**: MongoDB (collections: `scenarios`, `sessions`, `reports`)
+- **AI** (via Emergent Universal Key):
+  - GPT-4o for in-character roleplay (`emergentintegrations.LlmChat`)
+  - Whisper-1 for speech-to-text (`OpenAISpeechToText`)
+  - OpenAI TTS-1 (voice: nova) for AI voice (`OpenAITextToSpeech`)
 
-## Core Features (✅ implemented)
-1. **Dashboard** — practice stats (today / total / sessions / avg score), continue practice card, all 12 scenario categories, recent reports.
-2. **Scenario library** — 20 seeded scenarios, filter by category, difficulty + duration pills.
-3. **Scenario briefing** — full customer file (name/order/product/booking/etc), objective, hidden challenges.
-4. **Live Call Screen** — most important screen:
-   - Auto-starts session, plays AI opening line (TTS audio)
-   - Collapsible CRM-style customer info panel
-   - Animated AI waveform / state visualizer (idle / speaking / listening / thinking)
-   - Live transcript bubbles
-   - Mic record button (web: MediaRecorder, native: expo-audio) + text-input fallback
-   - Mute and End-call controls + call timer
-5. **Post-call Report** — 0-100 overall score, 6 category bars (Grammar / Fluency / Confidence / Communication / Professionalism / Listening), strengths, expandable mistakes with corrections, vocab upgrades, recommendations, missed opportunities, full transcript, share button, "practice again" CTA.
-6. **Reports History** — all past reports, sorted newest first, with score badges.
-7. **Admin Console** (PIN-protected, default `4242`):
-   - Scenarios tab — list + delete
-   - Sessions tab — all sessions across guests
-   - Reports tab — all reports
-8. **20 Seeded Scenarios** — Pre-order Red Dress, Refund Wrong Size, London Hotel, Tea-Party Hobbies, Nissan Patrol Sales, Stale Food Refund, Hospital Appointment, Visa+Flight, Surprise Party, LPG Address Change, Internet Complaint, Airline Baggage, Restaurant Booking, Phone Warranty, Credit Card Fraud, Interview Schedule, Bali Honeymoon, Laptop BSOD, Data-Science Enrollment, Pharmacy Medicines.
+## Implemented Features
+1. **Dashboard** — today/total minutes, sessions count, avg score, continue-practice card, 12 categories, recent reports
+2. **Scenario library** — 20 seeded scenarios, filterable by category
+3. **Scenario briefing** — CRM-style customer file, objective, hidden challenges
+4. **Live Call Screen** — collapsible customer panel, animated AI visualizer, live transcript (yellow user bubbles, white AI bubbles), call timer, mic/mute/end-call buttons, text-input fallback, "Replay {Customer}" pill button
+5. **Post-call Report** — 0-100 overall, 6 category bars, strengths, expandable mistakes, vocab upgrades, recommendations, transcript, share, retry CTA
+6. **Reports History**
+7. **Admin Console** (PIN-protected, default 4242) — scenarios/sessions/reports tabs
+8. **20 seeded scenarios** across e-commerce, hospitality, sales, travel, healthcare, banking, telecom, social, etc.
 
-## Key Design Decisions
-- **Light theme only**, Slate + Forest palette, Linear/Zendesk/Notion aesthetic (per design_guidelines.json)
-- **No authentication** — guest_id auto-generated on first launch, persisted via AsyncStorage
-- **Text-fallback** alongside voice recording so users without a mic (or testing in a sandboxed browser) can still complete a call
-- **Audio**: m4a on native, webm on web — both supported by Whisper-1
+## Recent Fixes (in order)
+1. Bundle syntax-error cleanup
+2. Whisper transcription: tuple `(filename, bytes, mime)` instead of file path
+3. Web audio playback via Blob URL
+4. User message bubble text/color contrast → yellow `#FCD34D` background with `#0F172A` text
+5. iOS audio routing → loudspeaker via `setAudioModeAsync({playsInSilentMode:true, shouldRouteThroughEarpiece:false})`
+6. iOS playback file write via `expo-file-system/legacy` (LATEST — pending user verification on reload)
+
+## Pending (tomorrow)
+- Verify iOS audio playback after Expo Go reload
+- **Option A — Auto-VAD hands-free mode** (browser + native VAD with expo-audio metering; loops STT → GPT → TTS without manual mic tap)
+- **Option B — OpenAI Realtime API mode** (WebRTC, GPT-4o realtime, sub-second latency, interruption support) — **needs user's own OpenAI API key**
+- Default mode preference (hands-free on/off)
+
+## Business Enhancement Opportunities (future)
+- Pro subscription gating Realtime mode (Stripe-keyed)
+- Custom-scenario builder for corporate L&D
+- Shareable LinkedIn/WhatsApp score cards (Share button groundwork already in place)
 
 ## API Surface (all prefixed `/api`)
-- `GET /categories` · `GET /scenarios` · `GET /scenarios/{id}` · `POST /scenarios` · `PUT /scenarios/{id}` · `DELETE /scenarios/{id}`
+- `GET /categories` · `GET /scenarios` · `GET /scenarios/{id}` · `POST/PUT/DELETE /scenarios` (admin)
 - `POST /sessions/start` · `POST /sessions/{id}/turn` · `POST /sessions/{id}/end` · `GET /sessions/{id}`
 - `GET /reports?guest_id=` · `GET /reports/{id}`
 - `GET /stats?guest_id=`
-- `POST /admin/login` · `GET /admin/sessions` · `GET /admin/reports` (require X-Admin-Pin header)
-
-## Business Enhancement Opportunities (future)
-- Tiered subscription ("Free 5 calls / Pro unlimited") gated by Stripe
-- Custom-scenario builder for corporate L&D buyers (B2B)
-- Shareable score cards (LinkedIn / WhatsApp) — already groundwork via Share button
+- `POST /admin/login` · `GET /admin/sessions` · `GET /admin/reports` (require `X-Admin-Pin` header)
