@@ -574,4 +574,3 @@ const styles = StyleSheet.create({
 });
 
 CallScreen.displayName = "CallScreen";
-Screen";
