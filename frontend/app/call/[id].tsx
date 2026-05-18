@@ -333,10 +333,10 @@ export default function CallScreen() {
                   key={i}
                   style={[styles.bubble, m.role === "user" ? styles.bubbleUser : styles.bubbleAi]}
                 >
-                  <Text style={styles.bubbleRole}>
+                  <Text style={[styles.bubbleRole, m.role === "user" && styles.bubbleRoleUser]}>
                     {m.role === "user" ? "YOU" : customerName.toUpperCase()}
                   </Text>
-                  <Text style={styles.bubbleText}>{m.content}</Text>
+                  <Text style={[styles.bubbleText, m.role === "user" && styles.bubbleTextUser]}>{m.content}</Text>
                 </View>
               ))}
               {phase === "thinking" && (
@@ -574,3 +574,4 @@ const styles = StyleSheet.create({
 });
 
 CallScreen.displayName = "CallScreen";
+Screen";

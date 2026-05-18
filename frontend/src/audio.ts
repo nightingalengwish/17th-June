@@ -1,8 +1,7 @@
-// Cross-platform helpers to read audio file URI → base64 and to play base64 mp3.
+// Cross-platform helpers to read audio file URI → base64 and play base64 mp3.
 import { Platform } from "react-native";
 
 export async function uriToBase64(uri: string): Promise<string> {
-  // Works for both web blob: URIs and native file:// URIs
   const resp = await fetch(uri);
   const blob = await resp.blob();
   return new Promise<string>((resolve, reject) => {
@@ -18,30 +17,57 @@ export async function uriToBase64(uri: string): Promise<string> {
 }
 
 export function audioFormatForPlatform(): string {
-  // Native iOS/Android records m4a by default via expo-audio HIGH_QUALITY.
-  // Web uses MediaRecorder → webm/opus.
   return Platform.OS === "web" ? "webm" : "m4a";
 }
 
-// Play base64 mp3 on both web + native.
+// Keep a reference so we can stop the previous clip cleanly.
+let webAudio: HTMLAudioElement | null = null;
+let webObjectUrl: string | null = null;
 let nativePlayer: any = null;
+
+function b64ToBlob(b64: string, mime: string): Blob {
+  const bin = atob(b64);
+  const len = bin.length;
+  const arr = new Uint8Array(len);
+  for (let i = 0; i < len; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: mime });
+}
 
 export async function playBase64Mp3(b64: string): Promise<void> {
   if (!b64) return;
+
   if (Platform.OS === "web") {
-    const audio = new Audio("data:audio/mp3;base64," + b64);
-    await audio.play().catch(() => {});
+    try {
+      // Stop any previous playback
+      if (webAudio) {
+        try { webAudio.pause(); } catch {}
+        webAudio = null;
+      }
+      if (webObjectUrl) {
+        try { URL.revokeObjectURL(webObjectUrl); } catch {}
+        webObjectUrl = null;
+      }
+      const blob = b64ToBlob(b64, "audio/mpeg");
+      webObjectUrl = URL.createObjectURL(blob);
+      const audio = new Audio(webObjectUrl);
+      webAudio = audio;
+      await audio.play();
+    } catch (e: any) {
+      // Most likely autoplay-policy blocked. Surface a console warning so we can debug.
+      console.warn("Web audio play failed:", e?.message || e);
+    }
     return;
   }
+
+  // Native — try expo-audio
   try {
     const { createAudioPlayer } = await import("expo-audio");
-    // Stop previous player
     try {
       nativePlayer?.remove?.();
     } catch {}
     nativePlayer = createAudioPlayer({ uri: "data:audio/mp3;base64," + b64 });
     nativePlayer.play();
-  } catch (e) {
-    console.warn("Native audio play failed", e);
+  } catch (e: any) {
+    console.warn("Native audio play failed:", e?.message || e);
   }
 }
