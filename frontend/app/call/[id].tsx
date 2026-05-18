@@ -49,6 +49,7 @@ export default function CallScreen() {
   const [muted, setMuted] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
   const [elapsed, setElapsed] = useState(0);
+  const [lastAiAudio, setLastAiAudio] = useState<string>("");
 
   const startTimeRef = useRef<number>(Date.now());
   const transcriptRef = useRef<ScrollView | null>(null);
@@ -97,6 +98,7 @@ export default function CallScreen() {
         const startResp = await api.startSession(sc.id, guestId, "nova");
         setSessionId(startResp.session_id);
         setMessages([{ role: "assistant", content: startResp.ai_text }]);
+        setLastAiAudio(startResp.ai_audio_b64 || "");
         setPhase("ai_speaking");
         if (startResp.ai_audio_b64 && !muted) {
           await playBase64Mp3(startResp.ai_audio_b64);
@@ -169,6 +171,7 @@ export default function CallScreen() {
         audio_format: format,
       });
       setMessages(resp.messages);
+      setLastAiAudio(resp.ai_audio_b64 || "");
       setPhase("ai_speaking");
       if (!muted && resp.ai_audio_b64) {
         await playBase64Mp3(resp.ai_audio_b64);
@@ -190,6 +193,7 @@ export default function CallScreen() {
       const guestId = await getGuestId();
       const resp = await api.sessionTurn(sessionId, { guest_id: guestId, text: txt });
       setMessages(resp.messages);
+      setLastAiAudio(resp.ai_audio_b64 || "");
       setPhase("ai_speaking");
       if (!muted && resp.ai_audio_b64) {
         await playBase64Mp3(resp.ai_audio_b64);
@@ -318,6 +322,16 @@ export default function CallScreen() {
           <Text style={styles.phaseLabel} testID="phase-label">
             {phaseLabel[phase] || ""}
           </Text>
+          {!!lastAiAudio && (
+            <TouchableOpacity
+              style={styles.replayBtnSmall}
+              onPress={() => playBase64Mp3(lastAiAudio)}
+              testID="replay-ai-audio"
+            >
+              <Feather name="play" size={12} color={colors.accent} />
+              <Text style={styles.replayBtnSmallText}>Replay {customerName.split(" ")[0]}</Text>
+            </TouchableOpacity>
+          )}
 
           {/* TRANSCRIPT */}
           <View style={styles.transcriptCard}>
@@ -505,7 +519,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  phaseLabel: { textAlign: "center", color: colors.textSecondary, fontSize: 13, fontWeight: "600", marginBottom: spacing.lg },
+  phaseLabel: { textAlign: "center", color: colors.textSecondary, fontSize: 13, fontWeight: "600", marginBottom: spacing.sm },
+  replayBtnSmall: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    backgroundColor: colors.accentSubtle,
+    marginBottom: spacing.lg,
+  },
+  replayBtnSmallText: { fontSize: 11, fontWeight: "700", color: colors.accent, letterSpacing: 0.3 },
 
   transcriptCard: {
     backgroundColor: colors.surface,
