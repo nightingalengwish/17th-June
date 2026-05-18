@@ -1,0 +1,137 @@
+{
+  "theme": "Light Only",
+  "archetype": "Swiss & High-Contrast (Archetype 4) blended with Organic & Earthy (Archetype 1)",
+  "vibe": "Professional, soothing, CRM-like, minimalist, highly functional, Zendesk/Linear aesthetic.",
+  "typography": {
+    "font_family_headings": "Manrope",
+    "font_family_body": "Figtree",
+    "hierarchy": {
+      "h1": "text-3xl font-bold tracking-tight text-slate-900",
+      "h2": "text-2xl font-bold tracking-tight text-slate-900",
+      "h3": "text-xl font-semibold text-slate-900",
+      "body": "text-base font-normal text-slate-700 leading-relaxed",
+      "small": "text-sm font-medium text-slate-500",
+      "overline": "text-xs font-bold uppercase tracking-widest text-slate-500"
+    }
+  },
+  "colors": {
+    "background": "#FFFFFF",
+    "surface": "#F8FAFC",
+    "surface_secondary": "#F1F5F9",
+    "border": "#E2E8F0",
+    "border_focus": "#0F172A",
+    "primary": "#0F172A", 
+    "primary_foreground": "#FFFFFF",
+    "accent": "#065F46", 
+    "accent_subtle": "#D1FAE5",
+    "text_primary": "#0F172A",
+    "text_secondary": "#64748B",
+    "text_tertiary": "#94A3B8",
+    "success": "#10B981",
+    "warning": "#F59E0B",
+    "danger": "#EF4444"
+  },
+  "layout_and_spacing": {
+    "container_padding": "px-4 md:px-6",
+    "section_gap": "gap-8",
+    "card_padding": "p-5",
+    "border_radius": {
+      "card": "rounded-2xl",
+      "button": "rounded-xl",
+      "input": "rounded-lg",
+      "pill": "rounded-full"
+    },
+    "shadows": {
+      "card": "shadow-sm",
+      "floating_panel": "shadow-lg"
+    }
+  },
+  "components": {
+    "cards": {
+      "style": "bg-white border border-slate-200 rounded-2xl p-5 shadow-sm",
+      "interaction": "active:opacity-80 active:scale-[0.98] transition-all"
+    },
+    "buttons": {
+      "primary": "bg-slate-900 text-white rounded-xl py-4 px-6 font-semibold flex items-center justify-center",
+      "secondary": "bg-white border border-slate-200 text-slate-900 rounded-xl py-4 px-6 font-semibold flex items-center justify-center",
+      "danger": "bg-red-500 text-white rounded-xl py-4 px-6 font-semibold flex items-center justify-center"
+    },
+    "bottom_navigation": {
+      "style": "bg-white border-t border-slate-100 py-2 pb-6 px-4 flex justify-around items-center"
+    },
+    "live_call_screen": {
+      "layout": "Vertical stack, full height, no scroll for the main active area (avoid keyboard/scroll jumping during call).",
+      "top_section": "Collapsible Customer Info Panel: bg-slate-50 rounded-2xl border border-slate-200 p-4 mb-6. Show avatar, name, and meta-data (Order ID, etc.) in a dense CRM-style grid (2 columns).",
+      "middle_section": "AI Visualization: Centralized, large vertical breathing space. A smooth waveform or pulsing concentric circles using the accent color (#065F46) to indicate AI is speaking/listening.",
+      "bottom_section": "Call Controls & Suggestions: Floating bottom sheet style. Horizontal scroll view for 'Suggested Phrases' (pills: bg-white border border-slate-200). Main controls: large circular buttons (Mute, Speaker, End Call in Red)."
+    },
+    "post_call_report": {
+      "layout": "Scrollable vertical list.",
+      "score_card": "Large numeric score prominently displayed. If > 80, use success color; otherwise warning.",
+      "category_bars": "Horizontal progress bars for Grammar, Fluency, etc. (Linear style: thin 6px height, rounded-full, slate-100 track, slate-900 fill).",
+      "mistakes_accordion": "Expandable list items. bg-red-50 border border-red-100 text-red-900 for mistakes, with a 'correction' block in green."
+    }
+  },
+  "visual_enhancers": {
+    "borders": "Use crisp 1px borders (slate-200) instead of heavy drop shadows to define boundaries.",
+    "animations": "Use smooth, spring-based animations for panel expansions and button presses. AI waveform should feel organic, not erratic.",
+    "icons": "Use Lucide-react-native icons, stroke-width 1.5 for a sophisticated, lightweight feel."
+  },
+  "accessibility": {
+    "touch_targets": "Minimum 44x44pt for all interactive elements.",
+    "contrast": "Ensure all text, especially text_secondary (#64748B) against surface (#F8FAFC), meets APCA/WCAG standards.",
+    "data_testid": "Apply data-testid to all interactable UI elements for automated testing."
+  },
+  "media_urls": [
+    {
+      "category": "scenario_icons",
+      "description": "3D rendered icon for Customer Support scenarios",
+      "url": "https://static.prod-images.emergentagent.com/jobs/c0654a4b-c985-4d75-bec7-567c526fe84e/images/0367bc4dfc0ff06784f702d4983394a2b758f26e17d303e2a2ea1b5b8aef570d.png"
+    },
+    {
+      "category": "scenario_icons",
+      "description": "3D rendered icon for Sales scenarios",
+      "url": "https://static.prod-images.emergentagent.com/jobs/c0654a4b-c985-4d75-bec7-567c526fe84e/images/7d38d5fb2d1cfa5888cfcc74895161b08039d834536dbe8a9988493593bc12fd.png"
+    },
+    {
+      "category": "scenario_icons",
+      "description": "3D rendered icon for Travel scenarios",
+      "url": "https://static.prod-images.emergentagent.com/jobs/c0654a4b-c985-4d75-bec7-567c526fe84e/images/cee5450864e7b2435dc909df1f6edfda983f7fcf74b5c26d95d604eb43f094dd.png"
+    },
+    {
+      "category": "scenario_icons",
+      "description": "3D rendered icon for Hospitality scenarios",
+      "url": "https://static.prod-images.emergentagent.com/jobs/c0654a4b-c985-4d75-bec7-567c526fe84e/images/9b5b80f363245932fd7ba7324a4722db292fc88caa5ee28919e87f8c6c365867.png"
+    },
+    {
+      "category": "customer_avatars",
+      "description": "Professional avatar portrait 1",
+      "url": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTN8MHwxfHNlYXJjaHwzfHxwcm9mZXNzaW9uYWwlMjBoZWFkc2hvdCUyMHBvcnRyYWl0fGVufDB8fHx8MTc3OTEyNjIyMnww&ixlib=rb-4.1.0&q=85"
+    },
+    {
+      "category": "customer_avatars",
+      "description": "Professional avatar portrait 2",
+      "url": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTN8MHwxfHNlYXJjaHwxfHxwcm9mZXNzaW9uYWwlMjBoZWFkc2hvdCUyMHBvcnRyYWl0fGVufDB8fHx8MTc3OTEyNjIyMnww&ixlib=rb-4.1.0&q=85"
+    },
+    {
+      "category": "customer_avatars",
+      "description": "Professional avatar portrait 3",
+      "url": "https://images.unsplash.com/photo-1607503873903-c5e95f80d7b9?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTN8MHwxfHNlYXJjaHw0fHxwcm9mZXNzaW9uYWwlMjBoZWFkc2hvdCUyMHBvcnRyYWl0fGVufDB8fHx8MTc3OTEyNjIyMnww&ixlib=rb-4.1.0&q=85"
+    },
+    {
+      "category": "customer_avatars",
+      "description": "Professional avatar portrait 4",
+      "url": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTN8MHwxfHNlYXJjaHwyfHxwcm9mZXNzaW9uYWwlMjBoZWFkc2hvdCUyMHBvcnRyYWl0fGVufDB8fHx8MTc3OTEyNjIyMnww&ixlib=rb-4.1.0&q=85"
+    }
+  ],
+  "instructions_to_main_agent": [
+    "Strictly adhere to the Light theme. Do not use dark mode or deep purple/violet AI gradients. Stick to the Slate and Forest/Pine colors.",
+    "Use standard React Native components (View, Text, TouchableOpacity, ScrollView) or a UI library that matches the crisp, border-driven aesthetic.",
+    "For the live call screen, ensure the customer info panel is collapsible (using LayoutAnimation or Reanimated) so it doesn't clutter the screen during the call.",
+    "Rely on border (border-slate-200) rather than drop shadows for separation between UI elements. This creates the 'Linear/SaaS' aesthetic.",
+    "Ensure all fonts are highly readable. Avoid quirky display fonts. Use standard sans-serif (e.g., system fonts on iOS/Android or a clean Google font if configuring custom fonts).",
+    "All interactive elements MUST have data-testid attributes for testing.",
+    "Do not use generic placeholder images. Use the provided media_urls for avatars and scenario icons.",
+    "Ensure all styles are adapted for React Native mobile context (e.g., vertical scrollable stacks, swipeable cards)."
+  ]
+}
