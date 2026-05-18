@@ -31,7 +31,7 @@ import {
 } from "expo-audio";
 
 import { api, getGuestId } from "@/src/api";
-import { audioFormatForPlatform, playBase64Mp3, uriToBase64 } from "@/src/audio";
+import { audioFormatForPlatform, playBase64Mp3, setNativePlaybackMode, setNativeRecordingMode, uriToBase64 } from "@/src/audio";
 import { categoryColors, colors, difficultyColor, radii, spacing } from "@/src/theme";
 
 type Msg = { role: "user" | "assistant"; content: string; ts?: string };
@@ -124,10 +124,8 @@ export default function CallScreen() {
         );
         return false;
       }
-      if (!permissionAskedRef.current) {
-        await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true } as any);
-        permissionAskedRef.current = true;
-      }
+      await setNativeRecordingMode();
+      permissionAskedRef.current = true;
       return true;
     } catch (e) {
       console.warn("Mic permission failed", e);
@@ -158,6 +156,7 @@ export default function CallScreen() {
     setPhase("thinking");
     try {
       await audioRecorder.stop();
+      await setNativePlaybackMode();
       const uri = audioRecorder.uri;
       if (!uri) throw new Error("No recording captured. Please hold the mic a bit longer.");
       const audioB64 = await uriToBase64(uri);

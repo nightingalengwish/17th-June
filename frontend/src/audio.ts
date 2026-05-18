@@ -20,9 +20,39 @@ export function audioFormatForPlatform(): string {
   return Platform.OS === "web" ? "webm" : "m4a";
 }
 
-// ---------------------------------------------------------------------------
-// Playback
-// ---------------------------------------------------------------------------
+// ----- Native iOS / Android audio session helpers -----
+// `allowsRecording: true` on iOS = playAndRecord category, which routes audio
+// to the EARPIECE (not the loudspeaker) by default. We must switch the session
+// back to playback mode before TTS plays.
+export async function setNativeRecordingMode() {
+  if (Platform.OS === "web") return;
+  try {
+    const { setAudioModeAsync } = await import("expo-audio");
+    await setAudioModeAsync({
+      allowsRecording: true,
+      playsInSilentMode: true,
+      shouldRouteThroughEarpiece: false,
+    } as any);
+  } catch (e) {
+    console.warn("setNativeRecordingMode failed", e);
+  }
+}
+
+export async function setNativePlaybackMode() {
+  if (Platform.OS === "web") return;
+  try {
+    const { setAudioModeAsync } = await import("expo-audio");
+    await setAudioModeAsync({
+      allowsRecording: false,
+      playsInSilentMode: true,
+      shouldRouteThroughEarpiece: false,
+    } as any);
+  } catch (e) {
+    console.warn("setNativePlaybackMode failed", e);
+  }
+}
+
+// ----- Playback -----
 let webAudio: HTMLAudioElement | null = null;
 let webObjectUrl: string | null = null;
 let nativePlayer: any = null;
@@ -61,20 +91,15 @@ export async function playBase64Mp3(b64: string): Promise<void> {
     return;
   }
 
-  // Native — write base64 to a temp .mp3 file and play with expo-audio
+  // Native — force playback mode (speaker), write base64 to a temp .mp3, play
   try {
-    const FileSystem: any = await import("expo-file-system");
-    const { createAudioPlayer, setAudioModeAsync } = await import("expo-audio");
-
-    // Make sure playback works in silent mode
-    try {
-      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false } as any);
-    } catch {}
+    await setNativePlaybackMode();
+    const FileSystem: any = await import("expo-file-system/legacy");
+    const { createAudioPlayer } = await import("expo-audio");
 
     const dir =
       FileSystem.cacheDirectory ||
       FileSystem.documentDirectory ||
-      FileSystem.Paths?.cache?.uri ||
       "";
     if (!dir) throw new Error("No FileSystem dir");
     nativeFileCounter += 1;
