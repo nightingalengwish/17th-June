@@ -143,24 +143,28 @@ async def transcribe_b64(audio_b64: str, audio_format: str = "webm") -> str:
     # whisper-1 needs a filename hint; webm / m4a / wav all supported
     if audio_format not in ("mp3", "mp4", "mpeg", "mpga", "m4a", "wav", "webm"):
         audio_format = "webm"
-    suffix = "." + audio_format
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as fp:
-        fp.write(audio_bytes)
-        tmp_path = fp.name
-    try:
-        stt = _stt_client()
-        resp = await stt.transcribe(file=tmp_path, model="whisper-1", response_format="json")
-        # litellm wraps the response — try common shapes
-        if isinstance(resp, dict):
-            text = resp.get("text", "")
-        else:
-            text = getattr(resp, "text", "") or str(resp)
-        return (text or "").strip()
-    finally:
-        try:
-            os.unlink(tmp_path)
-        except Exception:
-            pass
+    mime = {
+        "webm": "audio/webm",
+        "m4a": "audio/m4a",
+        "mp3": "audio/mpeg",
+        "mp4": "audio/mp4",
+        "wav": "audio/wav",
+        "mpeg": "audio/mpeg",
+        "mpga": "audio/mpeg",
+    }.get(audio_format, "audio/webm")
+    filename = f"audio.{audio_format}"
+    stt = _stt_client()
+    # Pass as (filename, bytes, mimetype) tuple — what the OpenAI/litellm client expects
+    resp = await stt.transcribe(
+        file=(filename, audio_bytes, mime),
+        model="whisper-1",
+        response_format="json",
+    )
+    if isinstance(resp, dict):
+        text = resp.get("text", "")
+    else:
+        text = getattr(resp, "text", "") or str(resp)
+    return (text or "").strip()
 
 
 async def synth_tts_b64(text: str, voice: str = "nova") -> str:
