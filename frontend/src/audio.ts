@@ -20,10 +20,13 @@ export function audioFormatForPlatform(): string {
   return Platform.OS === "web" ? "webm" : "m4a";
 }
 
-// Keep a reference so we can stop the previous clip cleanly.
+// ---------------------------------------------------------------------------
+// Playback
+// ---------------------------------------------------------------------------
 let webAudio: HTMLAudioElement | null = null;
 let webObjectUrl: string | null = null;
 let nativePlayer: any = null;
+let nativeFileCounter = 0;
 
 function b64ToBlob(b64: string, mime: string): Blob {
   const bin = atob(b64);
@@ -38,7 +41,6 @@ export async function playBase64Mp3(b64: string): Promise<void> {
 
   if (Platform.OS === "web") {
     try {
-      // Stop any previous playback
       if (webAudio) {
         try { webAudio.pause(); } catch {}
         webAudio = null;
@@ -51,21 +53,41 @@ export async function playBase64Mp3(b64: string): Promise<void> {
       webObjectUrl = URL.createObjectURL(blob);
       const audio = new Audio(webObjectUrl);
       webAudio = audio;
+      audio.volume = 1.0;
       await audio.play();
     } catch (e: any) {
-      // Most likely autoplay-policy blocked. Surface a console warning so we can debug.
       console.warn("Web audio play failed:", e?.message || e);
     }
     return;
   }
 
-  // Native — try expo-audio
+  // Native — write base64 to a temp .mp3 file and play with expo-audio
   try {
-    const { createAudioPlayer } = await import("expo-audio");
+    const FileSystem: any = await import("expo-file-system");
+    const { createAudioPlayer, setAudioModeAsync } = await import("expo-audio");
+
+    // Make sure playback works in silent mode
+    try {
+      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false } as any);
+    } catch {}
+
+    const dir =
+      FileSystem.cacheDirectory ||
+      FileSystem.documentDirectory ||
+      FileSystem.Paths?.cache?.uri ||
+      "";
+    if (!dir) throw new Error("No FileSystem dir");
+    nativeFileCounter += 1;
+    const path = `${dir}nightingale_${Date.now()}_${nativeFileCounter}.mp3`;
+    await FileSystem.writeAsStringAsync(path, b64, {
+      encoding: FileSystem.EncodingType?.Base64 ?? "base64",
+    });
+
     try {
       nativePlayer?.remove?.();
     } catch {}
-    nativePlayer = createAudioPlayer({ uri: "data:audio/mp3;base64," + b64 });
+    nativePlayer = createAudioPlayer({ uri: path });
+    nativePlayer.volume = 1.0;
     nativePlayer.play();
   } catch (e: any) {
     console.warn("Native audio play failed:", e?.message || e);
