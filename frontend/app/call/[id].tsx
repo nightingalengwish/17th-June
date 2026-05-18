@@ -23,6 +23,12 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+} from "expo-audio";
 
 import { api, getGuestId } from "@/src/api";
 import { audioFormatForPlatform, playBase64Mp3, uriToBase64 } from "@/src/audio";
@@ -47,10 +53,9 @@ export default function CallScreen() {
   const startTimeRef = useRef<number>(Date.now());
   const transcriptRef = useRef<ScrollView | null>(null);
 
-  // Mic recorder refs
-  const mediaRecorderRef = useRef<any>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const nativeRecorderRef = useRef<any>(null);
+  // expo-audio recorder (works on web + native)
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const permissionAskedRef = useRef(false);
 
   // ----- Animated AI waveform -----
   const wave = useSharedValue(0);
@@ -106,84 +111,55 @@ export default function CallScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  // ----- Recording -----
+  // ----- Recording (expo-audio works on web + native) -----
+  const ensureMicPermission = useCallback(async () => {
+    try {
+      const perm = await requestRecordingPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(
+          "Microphone permission needed",
+          "Please enable microphone access in your browser/device settings to use voice. You can also type your reply below."
+        );
+        return false;
+      }
+      if (!permissionAskedRef.current) {
+        await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true } as any);
+        permissionAskedRef.current = true;
+      }
+      return true;
+    } catch (e) {
+      console.warn("Mic permission failed", e);
+      return false;
+    }
+  }, []);
+
   const startRecording = useCallback(async () => {
     if (phase !== "ready") return;
+    const ok = await ensureMicPermission();
+    if (!ok) return;
     try {
       setPhase("listening");
-      if (Platform.OS === "web") {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mr = new MediaRecorder(stream);
-        chunksRef.current = [];
-        mr.ondataavailable = (ev) => {
-          if (ev.data.size > 0) chunksRef.current.push(ev.data);
-        };
-        mr.start();
-        mediaRecorderRef.current = { mr, stream };
-      } else {
-        const { AudioModule, useAudioRecorder, RecordingPresets, setAudioModeAsync } = await import("expo-audio");
-        // imperative path: use AudioModule directly is not available — fall back to creating recorder via module
-        // For native we use the module-level helper if exposed; otherwise we instruct user this is web-first MVP.
-        // expo-audio exposes a hook pattern; for an imperative approach we lean on createAudioRecorder (if available)
-        // Best effort: ask permission then start
-        const perm = await AudioModule.requestRecordingPermissionsAsync();
-        if (!perm.granted) {
-          Alert.alert("Microphone permission needed", "Please allow microphone access to talk.");
-          setPhase("ready");
-          return;
-        }
-        await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true } as any);
-        const rec = (AudioModule as any).createRecorder
-          ? (AudioModule as any).createRecorder(RecordingPresets.HIGH_QUALITY)
-          : null;
-        if (!rec) {
-          Alert.alert("Voice unsupported on this device", "Use the text input below to continue.");
-          setPhase("ready");
-          return;
-        }
-        await rec.prepareToRecordAsync();
-        rec.record();
-        nativeRecorderRef.current = rec;
-      }
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
     } catch (e: any) {
       console.warn("Recording start failed", e?.message);
-      Alert.alert("Microphone error", "Please allow microphone access, or use the text input below.");
+      Alert.alert(
+        "Couldn't start microphone",
+        "Please allow mic access in your browser/device settings, or use the text input below."
+      );
       setPhase("ready");
     }
-  }, [phase]);
+  }, [audioRecorder, ensureMicPermission, phase]);
 
   const stopRecordingAndSend = useCallback(async () => {
     if (phase !== "listening") return;
     setPhase("thinking");
     try {
-      let audioB64 = "";
-      let format = audioFormatForPlatform();
-
-      if (Platform.OS === "web") {
-        const mrWrap = mediaRecorderRef.current;
-        if (!mrWrap?.mr) throw new Error("No recorder active");
-        const { mr, stream } = mrWrap;
-        const blob: Blob = await new Promise((resolve) => {
-          mr.onstop = () => {
-            const b = new Blob(chunksRef.current, { type: chunksRef.current[0]?.type || "audio/webm" });
-            resolve(b);
-          };
-          mr.stop();
-        });
-        stream.getTracks().forEach((t: MediaStreamTrack) => t.stop());
-        mediaRecorderRef.current = null;
-        audioB64 = await blobToBase64(blob);
-        format = "webm";
-      } else {
-        const rec = nativeRecorderRef.current;
-        if (!rec) throw new Error("No recorder active");
-        await rec.stop();
-        const uri = rec.uri;
-        nativeRecorderRef.current = null;
-        if (!uri) throw new Error("Recording produced no file");
-        audioB64 = await uriToBase64(uri);
-        format = "m4a";
-      }
+      await audioRecorder.stop();
+      const uri = audioRecorder.uri;
+      if (!uri) throw new Error("No recording captured. Please hold the mic a bit longer.");
+      const audioB64 = await uriToBase64(uri);
+      const format = audioFormatForPlatform();
 
       if (!sessionId) return;
       const guestId = await getGuestId();
@@ -200,10 +176,10 @@ export default function CallScreen() {
       setPhase("ready");
     } catch (e: any) {
       console.warn("Turn failed", e?.message);
-      Alert.alert("Couldn't send your voice", e?.message || "Try again, or use text input.");
+      Alert.alert("Couldn't send your voice", e?.message || "Try again, or use the text input below.");
       setPhase("ready");
     }
-  }, [muted, phase, sessionId]);
+  }, [audioRecorder, muted, phase, sessionId]);
 
   const sendText = useCallback(async () => {
     const txt = textInput.trim();
@@ -444,18 +420,10 @@ function prettyKey(k: string) {
     .join(" ");
 }
 
-async function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onloadend = () => {
-      const res = r.result as string;
-      const i = res.indexOf(",");
-      resolve(i >= 0 ? res.slice(i + 1) : res);
-    };
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(blob);
-  });
+async function _unused_blobToBase64(_: Blob) {
+  return "";
 }
+_unused_blobToBase64;
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
