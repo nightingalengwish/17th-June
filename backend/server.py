@@ -97,6 +97,7 @@ class TurnIn(BaseModel):
     audio_format: Optional[str] = "webm"  # m4a (native) | webm (web)
     text: Optional[str] = None  # fallback text input
     voice: Optional[str] = "nova"
+    fast: Optional[bool] = False  # hands-free / low-latency mode
 
 
 class EndSessionIn(BaseModel):
@@ -202,13 +203,17 @@ def _system_prompt_for(scenario: Dict[str, Any]) -> str:
     )
 
 
-async def _ai_reply(scenario: Dict[str, Any], session_id: str, history: List[Dict[str, str]], user_text: str) -> str:
-    """Call GPT-4o with full history for an in-character reply."""
+async def _ai_reply(scenario: Dict[str, Any], session_id: str, history: List[Dict[str, str]], user_text: str, fast: bool = False) -> str:
+    """Call GPT-4o (or mini in fast mode) with full history for an in-character reply."""
+    model = "gpt-4o-mini" if fast else CHAT_MODEL_NAME
+    sys_msg = _system_prompt_for(scenario)
+    if fast:
+        sys_msg += "\n\nIMPORTANT: This is HANDS-FREE mode. Keep replies to a MAX of 2 short sentences."
     chat = LlmChat(
         api_key=EMERGENT_LLM_KEY,
         session_id=session_id,
-        system_message=_system_prompt_for(scenario),
-    ).with_model(CHAT_MODEL_PROVIDER, CHAT_MODEL_NAME)
+        system_message=sys_msg,
+    ).with_model(CHAT_MODEL_PROVIDER, model)
 
     # Replay prior turns so the chat has context (LlmChat session is in-memory; we replay each call)
     for msg in history:
@@ -458,9 +463,9 @@ async def session_turn(session_id: str, payload: TurnIn):
     user_msg = {"role": "user", "content": user_text, "ts": _now().isoformat()}
     messages = session["messages"] + [user_msg]
 
-    # --- 3) call GPT-4o for AI reply ---
+    # --- 3) call GPT for AI reply ---
     try:
-        ai_text = await _ai_reply(scenario, session_id, messages, user_text)
+        ai_text = await _ai_reply(scenario, session_id, messages, user_text, fast=bool(payload.fast))
     except Exception as exc:
         logger.exception("AI reply failed: %s", exc)
         raise HTTPException(500, f"AI reply failed: {exc}")

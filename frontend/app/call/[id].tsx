@@ -33,6 +33,7 @@ import {
 import { api, getGuestId } from "@/src/api";
 import { audioFormatForPlatform, playBase64Mp3, setNativePlaybackMode, setNativeRecordingMode, uriToBase64 } from "@/src/audio";
 import { categoryColors, colors, difficultyColor, radii, spacing } from "@/src/theme";
+import { WebVAD, isHandsFreeSupported } from "@/src/vad";
 
 type Msg = { role: "user" | "assistant"; content: string; ts?: string };
 
@@ -50,6 +51,8 @@ export default function CallScreen() {
   const [panelOpen, setPanelOpen] = useState(true);
   const [elapsed, setElapsed] = useState(0);
   const [lastAiAudio, setLastAiAudio] = useState<string>("");
+  const [handsFree, setHandsFree] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
 
   const startTimeRef = useRef<number>(Date.now());
   const transcriptRef = useRef<ScrollView | null>(null);
@@ -57,6 +60,19 @@ export default function CallScreen() {
   // expo-audio recorder (works on web + native)
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const permissionAskedRef = useRef(false);
+  const vadRef = useRef<WebVAD | null>(null);
+  const sessionIdRef = useRef<string | null>(null);
+  const mutedRef = useRef(false);
+  const handsFreeRef = useRef(false);
+  useEffect(() => {
+    sessionIdRef.current = sessionId;
+  }, [sessionId]);
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+  useEffect(() => {
+    handsFreeRef.current = handsFree;
+  }, [handsFree]);
 
   // ----- Animated AI waveform -----
   const wave = useSharedValue(0);
@@ -182,6 +198,99 @@ export default function CallScreen() {
       setPhase("ready");
     }
   }, [audioRecorder, muted, phase, sessionId]);
+
+  // Unified utterance processor: takes raw audio b64 + format and runs a full turn.
+  const processUtterance = useCallback(
+    async (audioB64: string, format: string): Promise<void> => {
+      const sid = sessionIdRef.current;
+      if (!sid || !audioB64) return;
+      setPhase("thinking");
+      try {
+        const guestId = await getGuestId();
+        const resp = await api.sessionTurn(sid, {
+          guest_id: guestId,
+          audio_base64: audioB64,
+          audio_format: format,
+          fast: handsFreeRef.current,
+        });
+        setMessages(resp.messages);
+        setLastAiAudio(resp.ai_audio_b64 || "");
+        setPhase("ai_speaking");
+        if (!mutedRef.current && resp.ai_audio_b64) {
+          await playBase64Mp3(resp.ai_audio_b64);
+        }
+      } catch (e: any) {
+        console.warn("processUtterance failed", e?.message);
+      } finally {
+        setPhase("ready");
+        // resume hands-free listening
+        if (handsFreeRef.current && vadRef.current) {
+          try { await vadRef.current.resume(); } catch {}
+        }
+      }
+    },
+    []
+  );
+
+  const startHandsFree = useCallback(async () => {
+    if (!isHandsFreeSupported()) {
+      Alert.alert(
+        "Hands-free is browser-only for now",
+        "Live hands-free auto-listen currently works on the web preview. Native iOS auto-listen and OpenAI Realtime are coming next!"
+      );
+      setHandsFree(false);
+      return;
+    }
+    try {
+      const vad = new WebVAD(
+        {
+          onSpeechStart: () => setPhase("listening"),
+          onSpeechEnd: async (b64, fmt) => {
+            // While we process, pause VAD so it doesn't pick up AI's voice
+            vadRef.current?.pause();
+            await processUtterance(b64, fmt);
+          },
+          onLevel: (lvl) => setMicLevel(lvl),
+          onError: (msg) => {
+            console.warn("VAD error", msg);
+            Alert.alert("Microphone error", msg);
+            setHandsFree(false);
+          },
+        },
+        { silenceMs: 1100, speechThreshold: 0.045, minSpeechMs: 400 }
+      );
+      vadRef.current = vad;
+      await vad.start();
+      setPhase("ready");
+    } catch (e: any) {
+      console.warn("startHandsFree failed", e?.message);
+      Alert.alert("Couldn't start hands-free", e?.message || "Allow microphone access and try again.");
+      setHandsFree(false);
+    }
+  }, [processUtterance]);
+
+  const stopHandsFree = useCallback(() => {
+    try { vadRef.current?.stop(); } catch {}
+    vadRef.current = null;
+    setMicLevel(0);
+    setPhase("ready");
+  }, []);
+
+  const toggleHandsFree = useCallback(async () => {
+    if (handsFree) {
+      setHandsFree(false);
+      stopHandsFree();
+    } else {
+      setHandsFree(true);
+      await startHandsFree();
+    }
+  }, [handsFree, startHandsFree, stopHandsFree]);
+
+  useEffect(() => {
+    return () => {
+      try { vadRef.current?.stop(); } catch {}
+    };
+  }, []);
 
   const sendText = useCallback(async () => {
     const txt = textInput.trim();
@@ -331,6 +440,27 @@ export default function CallScreen() {
               <Text style={styles.replayBtnSmallText}>Replay {customerName.split(" ")[0]}</Text>
             </TouchableOpacity>
           )}
+
+          {/* Hands-free toggle */}
+          <TouchableOpacity
+            style={[styles.handsFreeChip, handsFree && styles.handsFreeChipActive]}
+            onPress={toggleHandsFree}
+            testID="handsfree-toggle"
+          >
+            <Feather
+              name={handsFree ? "radio" : "mic"}
+              size={13}
+              color={handsFree ? "#065F46" : colors.textSecondary}
+            />
+            <Text style={[styles.handsFreeChipText, handsFree && styles.handsFreeChipTextActive]}>
+              {handsFree ? "Hands-free ON · listening" : "Try hands-free mode"}
+            </Text>
+            {handsFree && (
+              <View style={styles.levelBar}>
+                <View style={[styles.levelFill, { width: `${Math.min(100, micLevel * 600)}%` }]} />
+              </View>
+            )}
+          </TouchableOpacity>
 
           {/* TRANSCRIPT */}
           <View style={styles.transcriptCard}>
@@ -531,6 +661,24 @@ const styles = StyleSheet.create({
     marginBottom: spacing.lg,
   },
   replayBtnSmallText: { fontSize: 11, fontWeight: "700", color: colors.accent, letterSpacing: 0.3 },
+  handsFreeChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: spacing.lg,
+  },
+  handsFreeChipActive: { backgroundColor: "#D1FAE5", borderColor: "#6EE7B7" },
+  handsFreeChipText: { fontSize: 12, fontWeight: "600", color: colors.textSecondary },
+  handsFreeChipTextActive: { color: "#065F46" },
+  levelBar: { width: 40, height: 4, borderRadius: 2, backgroundColor: "rgba(6,95,70,0.15)", overflow: "hidden" },
+  levelFill: { height: 4, backgroundColor: "#10B981" },
 
   transcriptCard: {
     backgroundColor: colors.surface,

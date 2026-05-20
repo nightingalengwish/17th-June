@@ -69,7 +69,7 @@ export const api = {
     }),
   sessionTurn: (
     sessionId: string,
-    payload: { guest_id: string; text?: string; audio_base64?: string; audio_format?: string; voice?: string }
+    payload: { guest_id: string; text?: string; audio_base64?: string; audio_format?: string; voice?: string; fast?: boolean }
   ) =>
     request<any>(`/sessions/${sessionId}/turn`, {
       method: "POST",
