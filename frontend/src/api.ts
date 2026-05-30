@@ -83,6 +83,8 @@ export const api = {
   listReports: (guestId: string) =>
     request<{ reports: any[] }>(`/reports?guest_id=${encodeURIComponent(guestId)}`),
   getReport: (reportId: string) => request<any>(`/reports/${reportId}`),
+  defineWord: (w: string) => request<any>(`/word?w=${encodeURIComponent(w)}`),
+  sayWord: (text: string) => request<{ audio_b64: string }>(`/say?text=${encodeURIComponent(text)}`),
   // Admin
   adminLogin: (pin: string) =>
     request<{ ok: boolean }>("/admin/login", {

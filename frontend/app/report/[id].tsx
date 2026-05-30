@@ -1,8 +1,10 @@
 import { Feather } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Modal,
+  Pressable,
   ScrollView,
   Share,
   StyleSheet,
@@ -13,6 +15,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { api } from "@/src/api";
+import { playBase64Mp3 } from "@/src/audio";
 import { colors, radii, spacing } from "@/src/theme";
 
 const CATS = ["grammar", "fluency", "confidence", "communication", "professionalism", "listening"] as const;
@@ -213,28 +216,17 @@ export default function ReportScreen() {
           </>
         ) : null}
 
-        {/* Transcript */}
+        {/* INTERACTIVE TRANSCRIPT */}
         <SectionTitle>Conversation Transcript</SectionTitle>
-        <TouchableOpacity
-          onPress={() => setShowTranscript((s) => !s)}
-          style={styles.transcriptToggle}
-          testID="toggle-transcript"
-        >
-          <Feather name={showTranscript ? "eye-off" : "eye"} size={14} color={colors.textPrimary} />
-          <Text style={styles.transcriptToggleText}>
-            {showTranscript ? "Hide" : "Show"} full conversation ({report.transcript?.length || 0} messages)
-          </Text>
-        </TouchableOpacity>
-        {showTranscript && (
-          <View style={styles.transcriptBox} testID="transcript-box">
-            {report.transcript?.map((m: any, i: number) => (
-              <View key={i} style={[styles.tBubble, m.role === "user" ? styles.tBubbleUser : styles.tBubbleAi]}>
-                <Text style={styles.tRole}>{m.role === "user" ? "YOU" : "CUSTOMER"}</Text>
-                <Text style={styles.tText}>{m.content}</Text>
-              </View>
-            ))}
-          </View>
-        )}
+        <Text style={styles.transcriptHint}>
+          Tap any of your words for meaning &amp; synonyms · double-tap to hear pronunciation ·{" "}
+          <Text style={{ color: "#DC2626", fontWeight: "700" }}>red</Text> = incorrect ·{" "}
+          <Text style={{ color: "#B45309", fontWeight: "700" }}>yellow</Text> = better phrase available
+        </Text>
+        <InteractiveTranscript
+          transcript={report.transcript || []}
+          annotatedUserLines={report.annotated_user_lines || []}
+        />
 
         <TouchableOpacity
           style={styles.replayBtn}
@@ -253,6 +245,158 @@ export default function ReportScreen() {
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return <Text style={styles.sectionTitle}>{children}</Text>;
+}
+
+// =============== Interactive Transcript ==================
+type Seg = { text: string; type?: "red" | "yellow" | null; suggestion?: string };
+type AnnotatedLine = { original: string; segments: Seg[] };
+type Msg = { role: "user" | "assistant"; content: string };
+
+function InteractiveTranscript({ transcript, annotatedUserLines }: { transcript: Msg[]; annotatedUserLines: AnnotatedLine[] }) {
+  const [wordModal, setWordModal] = useState<{ word: string; loading: boolean; meaning: string; synonyms: string[]; example: string } | null>(null);
+  const [suggestionToast, setSuggestionToast] = useState<{ type: "red" | "yellow"; original: string; suggestion: string } | null>(null);
+  const tapTimerRef = useRef<any>(null);
+
+  const openWord = useCallback(async (w: string) => {
+    const clean = w.replace(/[^A-Za-z\-']/g, "");
+    if (!clean) return;
+    setWordModal({ word: clean, loading: true, meaning: "", synonyms: [], example: "" });
+    try {
+      const data = await api.defineWord(clean);
+      setWordModal({ word: clean, loading: false, meaning: data.meaning || "", synonyms: data.synonyms || [], example: data.example || "" });
+    } catch {
+      setWordModal({ word: clean, loading: false, meaning: "Couldn't fetch meaning.", synonyms: [], example: "" });
+    }
+  }, []);
+
+  const speakWord = useCallback(async (w: string) => {
+    try {
+      const r = await api.sayWord(w);
+      if (r?.audio_b64) await playBase64Mp3(r.audio_b64);
+    } catch (e) {
+      console.warn("speakWord failed", e);
+    }
+  }, []);
+
+  const handleWordTap = useCallback((w: string) => {
+    if (tapTimerRef.current) {
+      clearTimeout(tapTimerRef.current);
+      tapTimerRef.current = null;
+      speakWord(w);
+    } else {
+      tapTimerRef.current = setTimeout(() => {
+        tapTimerRef.current = null;
+        openWord(w);
+      }, 280);
+    }
+  }, [openWord, speakWord]);
+
+  let userIdx = 0;
+  const renderUserLine = (line: string) => {
+    const annotated = annotatedUserLines[userIdx];
+    userIdx += 1;
+    const segments: Seg[] = annotated?.segments?.length ? annotated.segments : [{ text: line, type: null }];
+    return (
+      <Text style={styles.userLineText}>
+        {segments.map((seg, si) => {
+          const isErr = seg.type === "red" || seg.type === "yellow";
+          const wrapStyle = isErr ? (seg.type === "red" ? styles.segRed : styles.segYellow) : undefined;
+          const parts = seg.text.split(/(\s+)/);
+          return (
+            <Text
+              key={si}
+              style={wrapStyle}
+              onPress={isErr && seg.suggestion ? () => setSuggestionToast({ type: seg.type as any, original: seg.text, suggestion: seg.suggestion! }) : undefined}
+            >
+              {parts.map((part, wi) => {
+                if (!/[A-Za-z]/.test(part)) return <Text key={wi}>{part}</Text>;
+                return (
+                  <Text
+                    key={wi}
+                    onPress={(e: any) => { e?.stopPropagation?.(); handleWordTap(part); }}
+                    style={styles.tapWord}
+                  >
+                    {part}
+                  </Text>
+                );
+              })}
+            </Text>
+          );
+        })}
+      </Text>
+    );
+  };
+
+  return (
+    <View style={styles.itBox} testID="interactive-transcript">
+      {transcript.map((m, i) => (
+        <View key={i} style={[styles.itBubble, m.role === "user" ? styles.itBubbleUser : styles.itBubbleAi]}>
+          <Text style={[styles.itRole, m.role === "user" && styles.itRoleUser]}>
+            {m.role === "user" ? "YOU" : "CUSTOMER"}
+          </Text>
+          {m.role === "user" ? renderUserLine(m.content) : <Text style={styles.aiLineText}>{m.content}</Text>}
+        </View>
+      ))}
+
+      <Modal visible={!!suggestionToast} transparent animationType="fade" onRequestClose={() => setSuggestionToast(null)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setSuggestionToast(null)}>
+          <Pressable style={styles.suggestionCard} onPress={(e) => e.stopPropagation()}>
+            <Text style={[styles.suggestionTag, suggestionToast?.type === "red" ? styles.suggestionTagRed : styles.suggestionTagYellow]}>
+              {suggestionToast?.type === "red" ? "INCORRECT" : "BETTER PHRASE"}
+            </Text>
+            <Text style={styles.suggestionOriginal}>&ldquo;{suggestionToast?.original}&rdquo;</Text>
+            <Feather name="arrow-down" size={16} color={colors.textTertiary} style={{ alignSelf: "center", marginVertical: 6 }} />
+            <Text style={styles.suggestionFix}>&ldquo;{suggestionToast?.suggestion}&rdquo;</Text>
+            <TouchableOpacity onPress={() => setSuggestionToast(null)} style={styles.suggestionClose}>
+              <Text style={styles.suggestionCloseText}>Got it</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={!!wordModal} transparent animationType="fade" onRequestClose={() => setWordModal(null)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setWordModal(null)}>
+          <Pressable style={styles.wordCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.wordHeader}>
+              <Text style={styles.wordTitle}>{wordModal?.word}</Text>
+              <TouchableOpacity onPress={() => wordModal && speakWord(wordModal.word)} style={styles.wordSpeakBtn} testID="speak-word">
+                <Feather name="volume-2" size={16} color={colors.primaryFg} />
+              </TouchableOpacity>
+            </View>
+            {wordModal?.loading ? (
+              <ActivityIndicator color={colors.primary} style={{ marginVertical: 16 }} />
+            ) : (
+              <>
+                <Text style={styles.wordSection}>MEANING</Text>
+                <Text style={styles.wordMeaning}>{wordModal?.meaning}</Text>
+                {!!wordModal?.example && (
+                  <>
+                    <Text style={styles.wordSection}>EXAMPLE</Text>
+                    <Text style={styles.wordExample}>&ldquo;{wordModal.example}&rdquo;</Text>
+                  </>
+                )}
+                {(wordModal?.synonyms?.length || 0) > 0 && (
+                  <>
+                    <Text style={styles.wordSection}>SYNONYMS</Text>
+                    <View style={styles.synRow}>
+                      {wordModal?.synonyms.map((s, i) => (
+                        <TouchableOpacity key={i} style={styles.synChip} onPress={() => speakWord(s)}>
+                          <Text style={styles.synText}>{s}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </>
+                )}
+              </>
+            )}
+            <TouchableOpacity onPress={() => setWordModal(null)} style={styles.suggestionClose}>
+              <Text style={styles.suggestionCloseText}>Close</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -381,4 +525,58 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
   },
   replayText: { color: colors.primaryFg, fontWeight: "700", fontSize: 15 },
+
+  // Interactive transcript
+  transcriptHint: { fontSize: 11, color: colors.textSecondary, lineHeight: 17, marginBottom: spacing.sm },
+  itBox: { gap: spacing.sm },
+  itBubble: { borderRadius: 14, padding: spacing.md },
+  itBubbleUser: { backgroundColor: "#FFFBEB", borderLeftWidth: 3, borderLeftColor: "#F59E0B" },
+  itBubbleAi: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  itRole: { fontSize: 9, fontWeight: "800", letterSpacing: 1.5, marginBottom: 4, color: colors.textTertiary },
+  itRoleUser: { color: "#92400E" },
+  userLineText: { fontSize: 14, lineHeight: 22, color: colors.textPrimary },
+  aiLineText: { fontSize: 14, lineHeight: 22, color: colors.textPrimary },
+  tapWord: { color: colors.textPrimary },
+  segRed: { color: "#DC2626", textDecorationLine: "underline", textDecorationStyle: "solid", fontWeight: "700" },
+  segYellow: { color: "#B45309", backgroundColor: "#FEF3C7", fontWeight: "600" },
+
+  // Modals
+  modalBackdrop: { flex: 1, backgroundColor: "rgba(15,23,42,0.5)", alignItems: "center", justifyContent: "center", padding: spacing.lg },
+  suggestionCard: {
+    width: "100%",
+    maxWidth: 360,
+    backgroundColor: colors.background,
+    borderRadius: 18,
+    padding: spacing.lg,
+    alignItems: "stretch",
+  },
+  suggestionTag: { alignSelf: "flex-start", paddingHorizontal: 8, paddingVertical: 4, borderRadius: radii.pill, fontSize: 10, fontWeight: "800", letterSpacing: 1, marginBottom: spacing.md },
+  suggestionTagRed: { backgroundColor: "#FEE2E2", color: "#991B1B" },
+  suggestionTagYellow: { backgroundColor: "#FEF3C7", color: "#92400E" },
+  suggestionOriginal: { fontSize: 15, fontStyle: "italic", color: colors.textSecondary, textAlign: "center" },
+  suggestionFix: { fontSize: 17, fontWeight: "700", color: colors.accent, textAlign: "center" },
+  suggestionClose: {
+    backgroundColor: colors.primary,
+    paddingVertical: 12,
+    borderRadius: radii.button,
+    marginTop: spacing.lg,
+    alignItems: "center",
+  },
+  suggestionCloseText: { color: colors.primaryFg, fontWeight: "700" },
+  wordCard: {
+    width: "100%",
+    maxWidth: 380,
+    backgroundColor: colors.background,
+    borderRadius: 20,
+    padding: spacing.lg,
+  },
+  wordHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.md },
+  wordTitle: { fontSize: 24, fontWeight: "800", color: colors.textPrimary, textTransform: "lowercase" },
+  wordSpeakBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
+  wordSection: { fontSize: 10, fontWeight: "800", letterSpacing: 1.5, color: colors.textTertiary, marginTop: spacing.md, marginBottom: 4 },
+  wordMeaning: { fontSize: 14, lineHeight: 20, color: colors.textPrimary },
+  wordExample: { fontSize: 13, lineHeight: 19, color: colors.textSecondary, fontStyle: "italic" },
+  synRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  synChip: { paddingHorizontal: 12, paddingVertical: 6, backgroundColor: colors.accentSubtle, borderRadius: radii.pill },
+  synText: { fontSize: 13, color: colors.accent, fontWeight: "600" },
 });

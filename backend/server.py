@@ -352,12 +352,23 @@ Evaluate the AGENT only. Return JSON matching exactly this schema:
     {{ "original": "<word/phrase>", "upgrade": "<more professional alternative>" }}
   ],
   "recommendations": ["<actionable tip>", "<actionable tip>", "<actionable tip>"],
-  "missed_opportunities": ["<thing the agent should have asked/said>"]
+  "missed_opportunities": ["<thing the agent should have asked/said>"],
+  "annotated_user_lines": [
+    {{
+      "original": "<full original AGENT line, verbatim>",
+      "segments": [
+        {{ "text": "plain piece", "type": null }},
+        {{ "text": "exact wrong substring", "type": "red", "suggestion": "fix" }},
+        {{ "text": "exact awkward substring", "type": "yellow", "suggestion": "better word/phrase" }}
+      ]
+    }}
+  ]
 }}
 
 Rules:
 - If the transcript is too short or empty, still return the schema with low scores and a summary noting insufficient practice.
 - Pick at most 5 mistakes and 5 vocab_upgrades.
+- For `annotated_user_lines`: include ONE entry for every AGENT line in the transcript, in order. The `segments` array MUST reconstruct the EXACT original line when concatenated. Mark `type:"red"` only for clearly wrong grammar/word. Mark `type:"yellow"` for awkward/unprofessional but understandable phrasing. If a line is perfect, use a single segment with `type:null`.
 - Be specific, quote real phrases.
 """
     raw = await chat.send_message(UserMessage(text=instruction))
@@ -461,6 +472,50 @@ async def delete_scenario(scenario_id: str, x_admin_pin: Optional[str] = Header(
     if res.deleted_count == 0:
         raise HTTPException(404, "Scenario not found")
     return {"ok": True}
+
+
+@api.get("/word")
+async def define_word(w: str):
+    """Return meaning + 4 synonyms for a single word. Used by report tap-on-word."""
+    word = re.sub(r"[^A-Za-z\-']", "", (w or "").strip()).strip()
+    if not word:
+        raise HTTPException(400, "empty word")
+    if len(word) > 40:
+        raise HTTPException(400, "word too long")
+    cached = await db.word_cache.find_one({"word": word.lower()}, {"_id": 0})
+    if cached:
+        return cached["data"]
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"word-{uuid.uuid4()}",
+        system_message="You are a friendly mini-dictionary. Output ONLY valid JSON, no markdown.",
+    ).with_model(CHAT_MODEL_PROVIDER, "gpt-4o-mini")
+    raw = await chat.send_message(UserMessage(text=(
+        f"Give a SHORT plain-English meaning and 4 common synonyms for the word \"{word}\".\n"
+        "Return JSON of shape: {\"meaning\": \"<1-line>\", \"synonyms\": [\"a\",\"b\",\"c\",\"d\"], \"example\": \"<1 short example sentence>\"}"
+    )))
+    cleaned = re.sub(r"^```(?:json)?\s*", "", raw.strip())
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        data = json.loads(cleaned)
+    except Exception:
+        data = {"meaning": raw.strip()[:200], "synonyms": [], "example": ""}
+    payload = {"word": word, **data}
+    try:
+        await db.word_cache.insert_one({"word": word.lower(), "data": payload})
+    except Exception:
+        pass
+    return payload
+
+
+@api.get("/say")
+async def say_word(text: str, voice: str = "nova"):
+    """Return base64 mp3 of the given short text. Used by double-tap pronunciation."""
+    snippet = (text or "").strip()[:80]
+    if not snippet:
+        raise HTTPException(400, "empty text")
+    audio_b64 = await synth_tts_b64(snippet, voice=voice)
+    return {"audio_b64": audio_b64}
 
 
 # ---------------- Sessions ----------------
