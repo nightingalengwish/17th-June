@@ -102,30 +102,34 @@ export default function CallScreen() {
     requestAnimationFrame(() => transcriptRef.current?.scrollToEnd({ animated: true }));
   }, [messages]);
 
+  const [bootError, setBootError] = useState<string>("");
+  const bootSession = useCallback(async () => {
+    if (!id) return;
+    try {
+      setBootError("");
+      setPhase("starting");
+      const guestId = await getGuestId();
+      const sc = await api.getScenario(id);
+      setScenario(sc);
+      const startResp = await api.startSession(sc.id, guestId, "nova");
+      setSessionId(startResp.session_id);
+      setMessages([{ role: "assistant", content: startResp.ai_text }]);
+      setLastAiAudio(startResp.ai_audio_b64 || "");
+      setPhase("ai_speaking");
+      if (startResp.ai_audio_b64 && !mutedRef.current) {
+        await playBase64Mp3(startResp.ai_audio_b64);
+      }
+      setPhase("ready");
+    } catch (e: any) {
+      console.warn("Start session failed", e?.message);
+      setBootError(e?.message || "Couldn't connect to the call server. Check your internet and try again.");
+      setPhase("loading");
+    }
+  }, [id]);
+
   // ----- Boot: load scenario, start session, play opening line -----
   useEffect(() => {
-    if (!id) return;
-    (async () => {
-      try {
-        setPhase("starting");
-        const guestId = await getGuestId();
-        const sc = await api.getScenario(id);
-        setScenario(sc);
-        const startResp = await api.startSession(sc.id, guestId, "nova");
-        setSessionId(startResp.session_id);
-        setMessages([{ role: "assistant", content: startResp.ai_text }]);
-        setLastAiAudio(startResp.ai_audio_b64 || "");
-        setPhase("ai_speaking");
-        if (startResp.ai_audio_b64 && !muted) {
-          await playBase64Mp3(startResp.ai_audio_b64);
-        }
-        setPhase("ready");
-      } catch (e: any) {
-        console.warn("Start session failed", e?.message);
-        Alert.alert("Couldn't start call", e?.message || "Unknown error");
-        router.back();
-      }
-    })();
+    bootSession();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -332,8 +336,26 @@ export default function CallScreen() {
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.loader}>
-          <ActivityIndicator color={colors.primary} />
-          <Text style={styles.loaderText}>Setting up your call…</Text>
+          {bootError ? (
+            <>
+              <Feather name="wifi-off" size={28} color={colors.danger} />
+              <Text style={[styles.loaderText, { color: colors.danger, textAlign: "center", paddingHorizontal: 24 }]}>
+                {bootError}
+              </Text>
+              <TouchableOpacity onPress={bootSession} style={styles.retryBtn} testID="retry-call-btn">
+                <Feather name="rotate-cw" size={14} color={colors.primaryFg} />
+                <Text style={styles.retryBtnText}>Retry</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => router.back()} testID="cancel-call-btn">
+                <Text style={styles.cancelText}>Cancel</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <>
+              <ActivityIndicator color={colors.primary} />
+              <Text style={styles.loaderText}>Setting up your call…</Text>
+            </>
+          )}
         </View>
       </SafeAreaView>
     );
@@ -572,6 +594,18 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   loader: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.md },
   loaderText: { fontSize: 13, color: colors.textSecondary },
+  retryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    backgroundColor: colors.primary,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: radii.button,
+    marginTop: spacing.md,
+  },
+  retryBtnText: { color: colors.primaryFg, fontWeight: "700", fontSize: 14 },
+  cancelText: { color: colors.textSecondary, fontSize: 13, marginTop: spacing.sm },
 
   topbar: {
     flexDirection: "row",
