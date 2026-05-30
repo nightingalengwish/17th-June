@@ -50,13 +50,16 @@ export default function CallScreen() {
   const [phase, setPhase] = useState<"loading" | "starting" | "ready" | "ai_speaking" | "listening" | "thinking" | "ending">("loading");
   const [textInput, setTextInput] = useState("");
   const [muted, setMuted] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [lastAiAudio, setLastAiAudio] = useState<string>("");
   const [handsFree, setHandsFree] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
   const [showCaptions, setShowCaptions] = useState(false);
   const [showCompanyBanner, setShowCompanyBanner] = useState(true);
+  const [playbook, setPlaybook] = useState<{ step: string; example: string }[]>([]);
+  const [playbookIdx, setPlaybookIdx] = useState(0);
+  const [playbookHidden, setPlaybookHidden] = useState(false);
 
   const startTimeRef = useRef<number>(Date.now());
   const transcriptRef = useRef<ScrollView | null>(null);
@@ -119,6 +122,8 @@ export default function CallScreen() {
       setSessionId(startResp.session_id);
       setMessages([{ role: "assistant", content: startResp.ai_text }]);
       setLastAiAudio(startResp.ai_audio_b64 || "");
+      setPlaybook(Array.isArray(startResp.playbook) ? startResp.playbook : []);
+      setPlaybookIdx(0);
       setPhase("ai_speaking");
       if (startResp.ai_audio_b64 && !mutedRef.current) {
         await playBase64Mp3(startResp.ai_audio_b64);
@@ -468,6 +473,57 @@ export default function CallScreen() {
             </View>
           )}
 
+          {/* PLAYBOOK CHECKLIST CARD — top priority guidance */}
+          {!playbookHidden && playbook.length > 0 && playbookIdx < playbook.length ? (
+            <View style={styles.playbookCard} testID="playbook-card">
+              <View style={styles.playbookHeader}>
+                <Feather name="list" size={13} color={colors.accent} />
+                <Text style={styles.playbookHeaderText}>
+                  WHAT TO SAY NEXT · Step {playbookIdx + 1} of {playbook.length}
+                </Text>
+                <TouchableOpacity onPress={() => setPlaybookHidden(true)} testID="playbook-hide">
+                  <Feather name="x" size={14} color={colors.textSecondary} />
+                </TouchableOpacity>
+              </View>
+              <Text style={styles.playbookStep}>{playbook[playbookIdx].step}</Text>
+              <View style={styles.playbookExampleBox}>
+                <Text style={styles.playbookExampleLabel}>SUGGESTED PHRASE</Text>
+                <Text style={styles.playbookExample}>{`"${playbook[playbookIdx].example}"`}</Text>
+              </View>
+              <View style={styles.playbookActions}>
+                <TouchableOpacity
+                  onPress={() => setPlaybookIdx((i) => Math.min(playbook.length, i + 1))}
+                  style={styles.playbookCheckBtn}
+                  testID="playbook-next"
+                >
+                  <Feather name="check" size={14} color={colors.primaryFg} />
+                  <Text style={styles.playbookCheckText}>
+                    {playbookIdx + 1 === playbook.length ? "Done — finish call" : "Got it · Next step"}
+                  </Text>
+                </TouchableOpacity>
+                {playbookIdx > 0 && (
+                  <TouchableOpacity
+                    onPress={() => setPlaybookIdx((i) => Math.max(0, i - 1))}
+                    style={styles.playbookBackBtn}
+                    testID="playbook-back"
+                  >
+                    <Feather name="corner-up-left" size={13} color={colors.textSecondary} />
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          ) : null}
+          {playbookHidden && playbook.length > 0 ? (
+            <TouchableOpacity
+              style={styles.playbookShowChip}
+              onPress={() => setPlaybookHidden(false)}
+              testID="playbook-show"
+            >
+              <Feather name="list" size={12} color={colors.accent} />
+              <Text style={styles.playbookShowText}>Show call playbook</Text>
+            </TouchableOpacity>
+          ) : null}
+
           {/* AI VISUALIZER */}
           <View style={styles.visualizerWrap}>
             <Animated.View style={[styles.ring, styles.ringOuter, ringStyle2]} />
@@ -515,7 +571,7 @@ export default function CallScreen() {
             )}
           </TouchableOpacity>
 
-          {/* TRANSCRIPT / CAPTIONS */}
+          {/* CAPTIONS / TRANSCRIPT */}
           {showCaptions ? (
             <View style={styles.transcriptCard}>
               <Text style={styles.transcriptHeader}>LIVE TRANSCRIPT · CC ON</Text>
@@ -785,6 +841,62 @@ const styles = StyleSheet.create({
   },
   captionRole: { fontSize: 10, fontWeight: "700", color: "rgba(255,255,255,0.55)", letterSpacing: 1, marginBottom: 4 },
   captionText: { fontSize: 16, lineHeight: 22, color: colors.primaryFg, fontWeight: "500" },
+
+  playbookCard: {
+    marginTop: spacing.md,
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1.5,
+    borderColor: "#FDE68A",
+    borderRadius: radii.card,
+    padding: spacing.md,
+  },
+  playbookHeader: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 },
+  playbookHeaderText: { flex: 1, fontSize: 10, fontWeight: "800", color: colors.accent, letterSpacing: 1.2 },
+  playbookStep: { fontSize: 16, fontWeight: "700", color: colors.textPrimary, marginBottom: 8 },
+  playbookExampleBox: {
+    backgroundColor: "#FEF3C7",
+    borderLeftWidth: 3,
+    borderLeftColor: "#F59E0B",
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: spacing.sm,
+  },
+  playbookExampleLabel: { fontSize: 9, fontWeight: "800", color: "#92400E", letterSpacing: 1.2, marginBottom: 4 },
+  playbookExample: { fontSize: 13, fontStyle: "italic", color: "#78350F", lineHeight: 19 },
+  playbookActions: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  playbookCheckBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: colors.accent,
+    paddingVertical: 10,
+    borderRadius: radii.button,
+  },
+  playbookCheckText: { color: colors.primaryFg, fontWeight: "700", fontSize: 13 },
+  playbookBackBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: radii.button,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  playbookShowChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "center",
+    gap: 6,
+    backgroundColor: colors.accentSubtle,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    marginTop: spacing.md,
+  },
+  playbookShowText: { fontSize: 11, fontWeight: "700", color: colors.accent },
 
   transcriptCard: {
     backgroundColor: colors.surface,

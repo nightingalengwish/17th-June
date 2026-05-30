@@ -195,7 +195,44 @@ GLOBAL_GUARDRAILS = (
 )
 
 
-def _system_prompt_for(scenario: Dict[str, Any], role_choice: str = "agent") -> str:
+def _generate_playbook(scenario: Dict[str, Any], role_choice: str) -> List[Dict[str, str]]:
+    """Build a small role-aware call playbook with scenario-specific example phrases."""
+    company = scenario.get("company") or "our company"
+    info = scenario.get("customer_info") or {}
+    customer_name = (
+        info.get("name") or info.get("guest_name") or info.get("candidate") or info.get("patient_name") or
+        info.get("friend") or info.get("patient") or "the customer"
+    )
+    first_name = customer_name.split()[0] if customer_name else "there"
+
+    # Pick a likely identifier they'll need to verify
+    verify_field = next(
+        (k for k in ("order_id", "booking_id", "consumer_no", "account_no", "card_last4", "pnr", "service_tag", "bag_tag", "imei", "email", "phone") if k in info),
+        "email",
+    )
+    verify_field_label = verify_field.replace("_", " ").title()
+
+    if role_choice == "customer":
+        return [
+            {"step": "1. Open with the reason for calling", "example": f"Hi, I'm calling about {scenario['title'].lower()}. Am I speaking to {company}?"},
+            {"step": "2. Share who you are", "example": f"My name is {first_name}. My {verify_field_label} is …"},
+            {"step": "3. Clearly explain your problem or request", "example": "Here's what happened — could you help me with this?"},
+            {"step": "4. Listen to the solution offered", "example": "Okay, just so I understand, you're saying that …"},
+            {"step": "5. Ask any follow-up questions", "example": "And how long will it take? Will there be any extra cost?"},
+            {"step": "6. Confirm the next steps", "example": "Great, so to confirm — you'll do X, and I should expect Y by Z."},
+            {"step": "7. Close the call politely", "example": "Thank you so much for your help. Have a good day!"},
+        ]
+
+    # Agent
+    return [
+        {"step": "1. Greet the customer and introduce yourself", "example": f"Thank you for contacting {company}. My name is Alex — how may I help you today?"},
+        {"step": "2. Acknowledge the issue & verify the customer", "example": f"I'm sorry to hear that. Before we proceed, could you please confirm your name and {verify_field_label}?"},
+        {"step": "3. Probe with open questions to gather details", "example": "Could you tell me a bit more about what happened?"},
+        {"step": "4. Restate the problem to confirm understanding", "example": f"Just to make sure I've got this right, {first_name} — you'd like us to …"},
+        {"step": "5. Offer a clear solution or options", "example": "Here's what I can do for you right away …"},
+        {"step": "6. Check if the customer is fully satisfied", "example": "Does that work for you, or is there anything else I can help with?"},
+        {"step": "7. Wrap up professionally", "example": f"Thank you for choosing {company}, {first_name}. Have a wonderful day!"},
+    ]
     """Build a system prompt depending on who the user plays."""
     company = scenario.get("company") or "an unnamed company"
     customer_info_block = "\n".join(
@@ -473,6 +510,7 @@ async def start_session(payload: StartSessionIn):
         "role_choice": role_choice,
         "ai_text": opening,
         "ai_audio_b64": audio_b64,
+        "playbook": _generate_playbook(scenario, role_choice),
     }
 
 
