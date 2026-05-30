@@ -1146,8 +1146,7 @@ async def fluency_complete(assessment_id: str, payload: FluencyCompleteIn):
     await fluency_col.update_one(
         {"id": assessment_id},
         {"$set": {
-            "status": "completed",
-            "completed_at": result["completed_at"],
+            "status": "part_a_done",
             "answers": answers,
             "result": result,
         }},
@@ -1220,6 +1219,637 @@ async def fluency_history(guest_id: str):
             "skill_scores": r.get("skill_scores"),
         })
     return {"history": items}
+
+
+# ---------------------------------------------------------------------------
+# Fluency Phase 2 — Pronunciation + Part B (3 AI calls)
+# ---------------------------------------------------------------------------
+PRONUNCIATION_PARAGRAPHS: List[Dict[str, str]] = [
+    {"id": "pr-1", "text": "Thank you for calling our customer support team. My name is Alex, and I'll be happy to assist you today. Could you please verify your account number so I can pull up your details?"},
+    {"id": "pr-2", "text": "I appreciate your patience while I look into this for you. Based on what you've described, it sounds like there may have been a billing error on your most recent invoice."},
+    {"id": "pr-3", "text": "Our technical team is currently investigating the connectivity issue you've reported. I'll personally follow up with them and get back to you within the hour with an update."},
+    {"id": "pr-4", "text": "Just to confirm — you'd like us to ship the replacement to your office address starting next Monday. Is that correct? I can also email you the tracking details once it's dispatched."},
+    {"id": "pr-5", "text": "I understand this has been frustrating, and I'm sorry for the inconvenience. Let me escalate this to my supervisor right away so we can find a quick resolution for you."},
+    {"id": "pr-6", "text": "Before we wrap up, is there anything else I can help you with today? Your feedback is important to us, and we really appreciate you taking the time to share it."},
+]
+
+
+# Each Part B template defines a single 10-minute roleplay. We keep them in code (not DB)
+# so they're always available and reproducible. The "issue_options" are randomly chosen per
+# assessment so calls feel fresh between attempts.
+PART_B_TEMPLATES: List[Dict[str, Any]] = [
+    {
+        "idx": 0,
+        "id": "pb-customer",
+        "title": "Customer Seeking Support",
+        "subtitle": "Call a support agent about an issue",
+        "user_role": "Customer",
+        "ai_role": "Customer Support Agent",
+        "company": "BrightConnect Telecom",
+        "issue_options": [
+            {"issue": "Home internet has been down for 2 days despite a previous service call.", "tag": "Internet outage"},
+            {"issue": "A refund for a damaged product hasn't been processed after 3 weeks.", "tag": "Refund delay"},
+            {"issue": "Your package was supposed to arrive 5 days ago and is still showing 'in transit'.", "tag": "Delivery delay"},
+            {"issue": "You cannot log into your online account; password reset emails never arrive.", "tag": "Account access"},
+            {"issue": "There's a charge of $89 on your statement that you did not authorise.", "tag": "Unknown charge"},
+        ],
+        "instructions_for_user": "You are calling support. Explain the issue clearly, answer the agent's questions, and try to reach a resolution.",
+    },
+    {
+        "idx": 1,
+        "id": "pb-interview",
+        "title": "Job Interview",
+        "subtitle": "Telephonic HR round for a customer service role",
+        "user_role": "Job Applicant",
+        "ai_role": "HR Recruiter",
+        "company": "Atlas Global Services",
+        "issue_options": [
+            {"issue": "Customer Service Executive (voice process)", "tag": "Voice process"},
+            {"issue": "Customer Support Representative (chat & email)", "tag": "Chat/Email"},
+            {"issue": "Senior Customer Support Agent (escalations team)", "tag": "Escalations"},
+        ],
+        "instructions_for_user": "You are applying for this role. Answer the recruiter's questions professionally and concisely.",
+    },
+    {
+        "idx": 2,
+        "id": "pb-agent",
+        "title": "Customer Support Agent",
+        "subtitle": "You are the agent — help the customer resolve their issue",
+        "user_role": "Customer Support Executive",
+        "ai_role": "Customer (calling with an issue)",
+        "company": "QuickCart",
+        "issue_options": [
+            {"issue": "Customer was double-charged for a recent order.", "tag": "Billing"},
+            {"issue": "Customer needs help resetting their account password.", "tag": "Password reset"},
+            {"issue": "Customer wants to return a product that doesn't fit.", "tag": "Product return"},
+            {"issue": "Customer is upset because of repeated late deliveries.", "tag": "Service complaint"},
+            {"issue": "Customer's order tracking has been stuck for 4 days.", "tag": "Order tracking"},
+        ],
+        "instructions_for_user": "You are the support agent. Listen, identify the issue, ask the right questions, and guide the customer to a solution.",
+    },
+]
+
+
+PARTB_GLOBAL_RULES = (
+    "GLOBAL FLUENCY-ASSESSMENT RULES — read carefully and follow without exception:\n"
+    "1. Speak SLOWLY and CLEARLY. Use a NEUTRAL international English accent — no strong American/British/Indian markers.\n"
+    "2. Use SHORT sentences (1-2 sentences per turn). Never deliver long monologues.\n"
+    "3. Ask ONE question at a time. Wait for the user's answer before asking the next.\n"
+    "4. Be patient. Allow the user time to respond. Do NOT rush.\n"
+    "5. NEVER correct the user's English. NEVER mention you are evaluating them. NEVER reveal you are an AI.\n"
+    "6. Stay strictly in character for the entire call.\n"
+    "7. Keep the conversation natural and progressing. After ~7-9 minutes of dialogue, start guiding it to a polite, natural close.\n"
+)
+
+
+def _pick_pronunciation_paragraphs(seed: str) -> List[Dict[str, str]]:
+    """Deterministically pick 2 paragraphs based on assessment id, so re-fetch is stable."""
+    h = abs(hash(seed))
+    n = len(PRONUNCIATION_PARAGRAPHS)
+    a = h % n
+    b = (h // n) % n
+    if b == a:
+        b = (a + 1) % n
+    return [PRONUNCIATION_PARAGRAPHS[a], PRONUNCIATION_PARAGRAPHS[b]]
+
+
+def _pick_partb_setup(seed: str) -> List[Dict[str, Any]]:
+    """Pick one random issue per template for this assessment."""
+    h = abs(hash(seed + "partb"))
+    out = []
+    for tpl in PART_B_TEMPLATES:
+        opts = tpl["issue_options"]
+        chosen = opts[(h + tpl["idx"]) % len(opts)]
+        out.append({
+            "idx": tpl["idx"],
+            "id": tpl["id"],
+            "title": tpl["title"],
+            "subtitle": tpl["subtitle"],
+            "user_role": tpl["user_role"],
+            "ai_role": tpl["ai_role"],
+            "company": tpl["company"],
+            "issue": chosen["issue"],
+            "issue_tag": chosen["tag"],
+            "instructions": tpl["instructions_for_user"],
+        })
+    return out
+
+
+def _build_partb_system_prompt(call_cfg: Dict[str, Any]) -> str:
+    base = (
+        f"You are playing the role of: **{call_cfg['ai_role']}** at company **{call_cfg['company']}**.\n"
+        f"The user is playing the role of: **{call_cfg['user_role']}**.\n"
+        f"CONTEXT FOR THIS CALL: {call_cfg['issue']}\n\n"
+        f"{PARTB_GLOBAL_RULES}\n"
+    )
+    if call_cfg["id"] == "pb-customer":
+        base += (
+            "You are a friendly, patient support agent. Greet the caller, ask how you can help, "
+            "let them describe the issue, ask 1-2 clarifying questions, then propose a clear resolution. "
+            "Confirm next steps before closing.\n"
+        )
+    elif call_cfg["id"] == "pb-interview":
+        base += (
+            "You are an HR recruiter screening the candidate by phone. Start with a warm greeting. "
+            "Cover these topics ONE AT A TIME, asking only when the previous answer is given: "
+            "tell me about yourself, customer service experience, handling angry customers, teamwork, "
+            "shift flexibility, salary expectations, transportation. Close politely.\n"
+        )
+    else:  # pb-agent
+        base += (
+            "You are the customer calling with a real frustration. Be polite but firm. Describe your issue, "
+            "let the user (agent) ask questions and propose solutions. React naturally — be satisfied if the "
+            "agent helps you, mildly disappointed if they don't. Wrap up the call when your issue is addressed.\n"
+        )
+    return base
+
+
+async def _ai_reply_partb(call_cfg: Dict[str, Any], session_id: str, history: List[Dict[str, str]], user_text: str) -> str:
+    system_msg = _build_partb_system_prompt(call_cfg)
+    chat = LlmChat(api_key=EMERGENT_LLM_KEY, session_id=session_id, system_message=system_msg).with_model(CHAT_MODEL_PROVIDER, CHAT_MODEL_NAME)
+    # Replay history so the LLM has context (last 12 turns)
+    recent = history[-12:]
+    for msg in recent:
+        if msg.get("role") == "user":
+            await chat.send_message(UserMessage(text=msg["content"]))
+    reply = await chat.send_message(UserMessage(text=user_text))
+    return (reply or "").strip()
+
+
+async def _grade_pronunciation(paragraph: str, transcript: str) -> Dict[str, Any]:
+    """Compare what the user said (transcript) to the target paragraph. Return {score 0-2, note}."""
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"fluency-pron-{uuid.uuid4()}",
+        system_message=(
+            "You are a fair English pronunciation grader. You DO NOT penalise regional accents. "
+            "You ONLY check: clarity (was every word intelligible enough for Whisper to transcribe?), "
+            "word-by-word coverage (did they read all the words?), and rhythm/fluency (smooth reading vs choppy). "
+            "Score 0-2: 2=clear & complete, 1=mostly clear but missed/garbled a few words, "
+            "0=mostly missing/garbled or empty. Output JSON only."
+        ),
+    ).with_model(CHAT_MODEL_PROVIDER, CHAT_MODEL_NAME)
+
+    payload = json.dumps({
+        "target_paragraph": paragraph,
+        "what_whisper_transcribed_user_said": transcript or "(empty)",
+        "instructions": (
+            "Compare the two. Return JSON: {\"score\":0|1|2, \"note\":\"short explanation\"} . "
+            "Do NOT penalise small typos in the transcript (Whisper is imperfect). "
+            "Award 2 if all key words are present and reading was fluent. "
+            "Award 1 if a few words were dropped or merged. "
+            "Award 0 if very little of the paragraph was captured."
+        ),
+    })
+    raw = await chat.send_message(UserMessage(text=payload))
+    cleaned = re.sub(r"^```(?:json)?\s*", "", raw.strip())
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        data = json.loads(cleaned)
+        score = max(0, min(2, int(data.get("score", 0))))
+        note = str(data.get("note", ""))[:200]
+        return {"score": score, "note": note}
+    except Exception:
+        # Fallback: simple word-overlap heuristic
+        target_words = set(w.strip(".,!?'").lower() for w in paragraph.split() if len(w) > 2)
+        said_words = set(w.strip(".,!?'").lower() for w in (transcript or "").split() if len(w) > 2)
+        overlap = len(target_words & said_words) / max(1, len(target_words))
+        if overlap >= 0.75:
+            return {"score": 2, "note": "Most words clearly transcribed."}
+        if overlap >= 0.4:
+            return {"score": 1, "note": "Some words missing from transcript."}
+        return {"score": 0, "note": "Many words missing or unclear."}
+
+
+async def _grade_partb_call(call_cfg: Dict[str, Any], transcript: List[Dict[str, str]], duration_seconds: int, completed: bool) -> Dict[str, Any]:
+    """Background-evaluate one Part B call. Returns score (0-20) + 5 skill % + per-skill note."""
+    # Only the user's utterances matter for skill grading
+    user_lines = [m["content"] for m in transcript if m.get("role") == "user"]
+    convo_text = "\n".join(
+        f"[{m.get('role','user').upper()}] {m.get('content','')}" for m in transcript
+    )[:8000]  # cap
+
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"fluency-partb-{uuid.uuid4()}",
+        system_message=(
+            "You are a FAIR English-fluency evaluator for working professionals. You score a call "
+            "transcript across 5 skills: listening (did the user understand and respond appropriately?), "
+            "vocabulary (range & appropriateness for the context), sentence_formation (grammar of full "
+            "sentences they produced), grammar (verb forms, tense, SVA in their lines), pronunciation "
+            "(based on whether Whisper produced clean readable text — empty/garbled lines suggest unclear speech). "
+            "Be balanced — not lenient, not harsh. Output JSON only."
+        ),
+    ).with_model(CHAT_MODEL_PROVIDER, CHAT_MODEL_NAME)
+
+    prompt = json.dumps({
+        "scenario": {
+            "title": call_cfg["title"],
+            "user_role": call_cfg["user_role"],
+            "ai_role": call_cfg["ai_role"],
+            "issue": call_cfg.get("issue"),
+        },
+        "transcript": convo_text,
+        "user_line_count": len(user_lines),
+        "duration_seconds": duration_seconds,
+        "completed_full_call": completed,
+        "instructions": (
+            "Score the USER (not the AI) on each skill 0-100. Also return one 'overall_note' "
+            "(1 sentence). Return EXACTLY this JSON: "
+            "{\"listening\":int, \"vocabulary\":int, \"sentence_formation\":int, "
+            "\"grammar\":int, \"pronunciation\":int, \"overall_note\":\"...\"}"
+        ),
+    })
+    raw = await chat.send_message(UserMessage(text=prompt))
+    cleaned = re.sub(r"^```(?:json)?\s*", "", raw.strip())
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        data = json.loads(cleaned)
+    except Exception:
+        logger.warning("Partb grade parse failed: %s", raw[:400])
+        data = {"listening": 50, "vocabulary": 50, "sentence_formation": 50, "grammar": 50, "pronunciation": 50, "overall_note": ""}
+
+    def _clip(v):
+        try:
+            return max(0, min(100, int(v)))
+        except Exception:
+            return 50
+
+    skills = {
+        "listening": _clip(data.get("listening", 50)),
+        "vocabulary": _clip(data.get("vocabulary", 50)),
+        "sentence_formation": _clip(data.get("sentence_formation", 50)),
+        "grammar": _clip(data.get("grammar", 50)),
+        "pronunciation": _clip(data.get("pronunciation", 50)),
+    }
+    avg = sum(skills.values()) / 5
+    raw_score = round((avg / 100) * 20)
+    # Incomplete-call deduction (per spec: 1 mark each)
+    if not completed or duration_seconds < 300:  # < 5 min counts as incomplete
+        raw_score = max(0, raw_score - 1)
+        completed = False
+    return {
+        "score": raw_score,
+        "max": 20,
+        "completed": completed,
+        "skills": skills,
+        "overall_note": str(data.get("overall_note", ""))[:240],
+        "user_line_count": len(user_lines),
+        "duration_seconds": duration_seconds,
+    }
+
+
+# ---------------- Pydantic models for Phase 2 ----------------
+class PronunciationIn(BaseModel):
+    guest_id: str
+    audio_b64: str
+    audio_format: str = "webm"
+
+
+class PartbSetupIn(BaseModel):
+    guest_id: str
+
+
+class PartbTurnIn(BaseModel):
+    guest_id: str
+    audio_b64: str
+    audio_format: str = "webm"
+
+
+class PartbEndIn(BaseModel):
+    guest_id: str
+    duration_seconds: int = 0
+    completed: bool = True
+
+
+class FinalizeIn(BaseModel):
+    guest_id: str
+    skip_part_b: bool = False
+
+
+# ---------------- Endpoints ----------------
+@api.get("/fluency/{assessment_id}/pronunciation/paragraphs")
+async def fluency_pronunciation_paragraphs(assessment_id: str, guest_id: str):
+    doc = await fluency_col.find_one({"id": assessment_id, "guest_id": guest_id}, {"_id": 0, "id": 1})
+    if not doc:
+        raise HTTPException(404, "Assessment not found")
+    paragraphs = _pick_pronunciation_paragraphs(assessment_id)
+    return {"paragraphs": paragraphs}
+
+
+@api.post("/fluency/{assessment_id}/pronunciation/{q_idx}")
+async def fluency_pronunciation_submit(assessment_id: str, q_idx: int, payload: PronunciationIn):
+    if q_idx not in (0, 1):
+        raise HTTPException(400, "q_idx must be 0 or 1")
+    doc = await fluency_col.find_one({"id": assessment_id, "guest_id": payload.guest_id})
+    if not doc:
+        raise HTTPException(404, "Assessment not found")
+    paragraphs = _pick_pronunciation_paragraphs(assessment_id)
+    paragraph = paragraphs[q_idx]["text"]
+    try:
+        transcript = await transcribe_b64(payload.audio_b64, payload.audio_format)
+    except Exception as e:
+        logger.exception("Pronunciation STT failed")
+        raise HTTPException(500, f"Speech-to-text failed: {e}")
+
+    try:
+        graded = await _grade_pronunciation(paragraph, transcript)
+    except Exception:
+        logger.exception("Pronunciation grading failed")
+        graded = {"score": 1, "note": "Grader unavailable — partial credit awarded."}
+
+    pron_doc = (doc.get("pronunciation") or {})
+    pron_doc[f"q{q_idx}"] = {
+        "paragraph": paragraph,
+        "transcript": transcript,
+        "score": graded["score"],
+        "note": graded["note"],
+        "submitted_at": _now().isoformat(),
+    }
+    await fluency_col.update_one({"id": assessment_id}, {"$set": {"pronunciation": pron_doc}})
+    return {
+        "q_idx": q_idx,
+        "transcript": transcript,
+        "score": graded["score"],
+        "note": graded["note"],
+    }
+
+
+@api.post("/fluency/{assessment_id}/partb/setup")
+async def fluency_partb_setup(assessment_id: str, payload: PartbSetupIn):
+    doc = await fluency_col.find_one({"id": assessment_id, "guest_id": payload.guest_id})
+    if not doc:
+        raise HTTPException(404, "Assessment not found")
+    existing = (doc.get("part_b") or {}).get("scenarios")
+    if existing:
+        return {"scenarios": existing, "calls": (doc.get("part_b") or {}).get("calls", [])}
+    scenarios = _pick_partb_setup(assessment_id)
+    part_b = {"scenarios": scenarios, "calls": [None, None, None]}
+    await fluency_col.update_one({"id": assessment_id}, {"$set": {"part_b": part_b}})
+    return {"scenarios": scenarios, "calls": [None, None, None]}
+
+
+@api.post("/fluency/{assessment_id}/partb/{call_idx}/turn")
+async def fluency_partb_turn(assessment_id: str, call_idx: int, payload: PartbTurnIn):
+    if call_idx not in (0, 1, 2):
+        raise HTTPException(400, "call_idx must be 0, 1, or 2")
+    doc = await fluency_col.find_one({"id": assessment_id, "guest_id": payload.guest_id})
+    if not doc:
+        raise HTTPException(404, "Assessment not found")
+    part_b = doc.get("part_b") or {}
+    scenarios = part_b.get("scenarios") or _pick_partb_setup(assessment_id)
+    call_cfg = scenarios[call_idx]
+
+    # Transcribe user input
+    try:
+        user_text = await transcribe_b64(payload.audio_b64, payload.audio_format)
+    except Exception as e:
+        logger.exception("Partb STT failed")
+        raise HTTPException(500, f"Speech-to-text failed: {e}")
+    if not user_text.strip():
+        raise HTTPException(400, "Could not understand audio. Please speak more clearly.")
+
+    # Read or init call state
+    calls = part_b.get("calls") or [None, None, None]
+    while len(calls) < 3:
+        calls.append(None)
+    call_state = calls[call_idx] or {
+        "scenario_id": call_cfg["id"],
+        "transcript": [],
+        "started_at": _now().isoformat(),
+        "ended_at": None,
+        "duration_seconds": 0,
+        "completed": False,
+        "evaluation": None,
+    }
+
+    # AI reply
+    session_id = f"fluency-{assessment_id}-pb{call_idx}"
+    try:
+        ai_text = await _ai_reply_partb(call_cfg, session_id, call_state["transcript"], user_text)
+    except Exception as e:
+        logger.exception("Partb AI reply failed")
+        raise HTTPException(500, f"AI reply failed: {e}")
+
+    call_state["transcript"].append({"role": "user", "content": user_text, "at": _now().isoformat()})
+    call_state["transcript"].append({"role": "assistant", "content": ai_text, "at": _now().isoformat()})
+    calls[call_idx] = call_state
+    part_b["scenarios"] = scenarios
+    part_b["calls"] = calls
+    await fluency_col.update_one({"id": assessment_id}, {"$set": {"part_b": part_b}})
+
+    # TTS for AI reply
+    try:
+        ai_audio_b64 = await synth_tts_b64(ai_text)
+    except Exception:
+        ai_audio_b64 = ""
+
+    return {
+        "user_transcript": user_text,
+        "ai_text": ai_text,
+        "ai_audio_b64": ai_audio_b64,
+        "turn_count": len([m for m in call_state["transcript"] if m["role"] == "user"]),
+    }
+
+
+@api.post("/fluency/{assessment_id}/partb/{call_idx}/end")
+async def fluency_partb_end(assessment_id: str, call_idx: int, payload: PartbEndIn):
+    if call_idx not in (0, 1, 2):
+        raise HTTPException(400, "call_idx must be 0, 1, or 2")
+    doc = await fluency_col.find_one({"id": assessment_id, "guest_id": payload.guest_id})
+    if not doc:
+        raise HTTPException(404, "Assessment not found")
+    part_b = doc.get("part_b") or {}
+    scenarios = part_b.get("scenarios") or _pick_partb_setup(assessment_id)
+    calls = part_b.get("calls") or [None, None, None]
+    while len(calls) < 3:
+        calls.append(None)
+    call_state = calls[call_idx]
+    if not call_state:
+        # User ended without speaking — still record an empty call so finalize works
+        call_state = {
+            "scenario_id": scenarios[call_idx]["id"],
+            "transcript": [],
+            "started_at": _now().isoformat(),
+            "ended_at": None,
+            "duration_seconds": payload.duration_seconds,
+            "completed": False,
+            "evaluation": None,
+        }
+    try:
+        evaluation = await _grade_partb_call(
+            scenarios[call_idx], call_state["transcript"],
+            payload.duration_seconds, payload.completed,
+        )
+    except Exception:
+        logger.exception("Partb grade failed")
+        evaluation = {"score": 10, "max": 20, "completed": False, "skills": {"listening":50,"vocabulary":50,"sentence_formation":50,"grammar":50,"pronunciation":50}, "overall_note": "Grader unavailable."}
+
+    call_state["ended_at"] = _now().isoformat()
+    call_state["duration_seconds"] = payload.duration_seconds
+    call_state["completed"] = evaluation.get("completed", payload.completed)
+    call_state["evaluation"] = evaluation
+    calls[call_idx] = call_state
+    part_b["scenarios"] = scenarios
+    part_b["calls"] = calls
+    await fluency_col.update_one({"id": assessment_id}, {"$set": {"part_b": part_b}})
+    return {
+        "call_idx": call_idx,
+        "score": evaluation["score"],
+        "max": evaluation["max"],
+        "completed": evaluation.get("completed"),
+        "skills": evaluation.get("skills"),
+        "note": evaluation.get("overall_note"),
+    }
+
+
+@api.post("/fluency/{assessment_id}/finalize")
+async def fluency_finalize(assessment_id: str, payload: FinalizeIn):
+    """Combine Part A + Part B (if present) into final /100 result."""
+    doc = await fluency_col.find_one({"id": assessment_id, "guest_id": payload.guest_id})
+    if not doc:
+        raise HTTPException(404, "Assessment not found")
+    part_a_result = doc.get("result") or {}
+    if not part_a_result:
+        raise HTTPException(400, "Submit Part A first.")
+
+    # Pronunciation: if available, fold into Part A
+    pron_doc = doc.get("pronunciation") or {}
+    pron_q0 = pron_doc.get("q0")
+    pron_q1 = pron_doc.get("q1")
+    pron_raw = 0
+    pron_n = 0
+    if pron_q0:
+        pron_raw += int(pron_q0.get("score", 0))
+        pron_n += 1
+    if pron_q1:
+        pron_raw += int(pron_q1.get("score", 0))
+        pron_n += 1
+    pronunciation_pct: Optional[int] = None
+    if pron_n > 0:
+        pronunciation_pct = round((pron_raw / (pron_n * 2)) * 100)
+
+    skill_scores = dict(part_a_result.get("skill_scores", {}))
+    skill_scores["pronunciation"] = pronunciation_pct  # may be None if not done
+
+    # Part A weighted total (with pronunciation if available)
+    # Spec weights: L 30, V 25, SF 20, G 15, P 10 -> 100
+    used_weight = SKILL_WEIGHTS["listening"] + SKILL_WEIGHTS["vocabulary"] + SKILL_WEIGHTS["sentence_formation"] + SKILL_WEIGHTS["grammar"]
+    weighted = (
+        skill_scores["listening"] * SKILL_WEIGHTS["listening"]
+        + skill_scores["vocabulary"] * SKILL_WEIGHTS["vocabulary"]
+        + skill_scores["sentence_formation"] * SKILL_WEIGHTS["sentence_formation"]
+        + skill_scores["grammar"] * SKILL_WEIGHTS["grammar"]
+    )
+    if pronunciation_pct is not None:
+        weighted += pronunciation_pct * SKILL_WEIGHTS["pronunciation"]
+        used_weight += SKILL_WEIGHTS["pronunciation"]
+    part_a_norm = round(weighted / used_weight)  # 0-100 normalised on Part A alone
+
+    # Part B (if user did it): 3 calls × 20 marks = 60. Convert to /100 by ×100/60.
+    part_b = doc.get("part_b") or {}
+    calls = part_b.get("calls") or []
+    part_b_score = None
+    call_results = []
+    part_b_skills_avg = None
+    if any(c and c.get("evaluation") for c in calls):
+        total_call_score = 0
+        call_max = 0
+        skill_buckets = {"listening": [], "vocabulary": [], "sentence_formation": [], "grammar": [], "pronunciation": []}
+        for c in calls:
+            if c and c.get("evaluation"):
+                ev = c["evaluation"]
+                total_call_score += int(ev.get("score", 0))
+                call_max += int(ev.get("max", 20))
+                for k in skill_buckets:
+                    if ev.get("skills") and k in ev["skills"]:
+                        skill_buckets[k].append(ev["skills"][k])
+                call_results.append({
+                    "scenario_id": c.get("scenario_id"),
+                    "title": next((s["title"] for s in part_b.get("scenarios", []) if s["id"] == c.get("scenario_id")), c.get("scenario_id")),
+                    "score": ev.get("score"),
+                    "max": ev.get("max", 20),
+                    "completed": c.get("completed", False),
+                    "duration_seconds": c.get("duration_seconds", 0),
+                    "skills": ev.get("skills"),
+                    "note": ev.get("overall_note"),
+                })
+        if call_max > 0:
+            part_b_score = total_call_score  # 0-60 raw
+            part_b_skills_avg = {
+                k: round(sum(v) / len(v)) if v else None for k, v in skill_buckets.items()
+            }
+
+    # Final 100-mark score
+    # Per spec: Part A = 40 marks, Part B = 60 marks.
+    # part_a_raw_40 = part_a_norm * 0.4
+    # part_b_raw_60 = part_b_score  (already 0-60)
+    if part_b_score is not None:
+        final_score = round(part_a_norm * 0.4 + part_b_score)
+        # Merge skill_scores with Part B's: weighted average for a more accurate skill view.
+        if part_b_skills_avg:
+            merged = {}
+            for k in ["listening", "vocabulary", "sentence_formation", "grammar", "pronunciation"]:
+                a = skill_scores.get(k)
+                b = part_b_skills_avg.get(k)
+                if a is None and b is None:
+                    merged[k] = None
+                elif a is None:
+                    merged[k] = b
+                elif b is None:
+                    merged[k] = a
+                else:
+                    # Part A vs Part B blend: Part A weight ~0.4, Part B ~0.6 (matches scoring spec)
+                    merged[k] = round(a * 0.4 + b * 0.6)
+            skill_scores = merged
+        phase = 2
+        phase_note = "Full Fluency Assessment (Part A + Part B)."
+    else:
+        if payload.skip_part_b:
+            # Final score is just Part A's /100 normalised (without Part B contribution)
+            final_score = part_a_norm
+            phase = 1
+            phase_note = "Quick Fluency Check (Part A only — Part B skipped)."
+        else:
+            raise HTTPException(400, "Part B not completed yet. Pass skip_part_b=true to finalize without it.")
+
+    final_score = max(0, min(100, final_score))
+    level = _level_for_score(final_score)
+
+    # Re-derive strengths/improvements with merged skills
+    sk_pairs = [(k, v) for k, v in skill_scores.items() if v is not None]
+    sk_pairs.sort(key=lambda x: x[1], reverse=True)
+    label_map = {
+        "listening": "Listening & Comprehension",
+        "vocabulary": "Vocabulary",
+        "sentence_formation": "Sentence Formation",
+        "grammar": "Grammar",
+        "pronunciation": "Pronunciation",
+    }
+    strengths = [label_map[s[0]] for s in sk_pairs[:2] if s[1] >= 60]
+    improvements = [label_map[s[0]] for s in sk_pairs[-2:] if s[1] < 70]
+
+    final_result = {
+        "assessment_id": assessment_id,
+        "total_score": final_score,
+        "level": level,
+        "skill_scores": skill_scores,
+        "part_a_score_normalised": part_a_norm,
+        "part_b_score": part_b_score,
+        "calls": call_results,
+        "strengths": strengths,
+        "improvements": improvements,
+        "pronunciation_notes": [pron_q0.get("note") if pron_q0 else None, pron_q1.get("note") if pron_q1 else None],
+        "phase": phase,
+        "phase_note": phase_note,
+        "completed_at": _now().isoformat(),
+    }
+
+    await fluency_col.update_one(
+        {"id": assessment_id},
+        {"$set": {"status": "completed", "completed_at": final_result["completed_at"], "result": final_result}},
+    )
+    return final_result
 
 
 # ---------------- Admin ----------------

@@ -117,6 +117,46 @@ export default function FluencyResult() {
           </View>
         )}
 
+        {/* Part B Call results */}
+        {Array.isArray(r.calls) && r.calls.length > 0 && (
+          <>
+            <Text style={styles.sectionTitle}>Part B — Voice Calls</Text>
+            <View style={styles.callsList}>
+              {r.calls.map((c: any, i: number) => (
+                <View key={i} style={styles.callRow}>
+                  <View style={styles.callBubble}>
+                    <Text style={styles.callBubbleText}>{i + 1}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.callTitle}>{c.title || c.scenario_id}</Text>
+                    {c.note ? (
+                      <Text style={styles.callNote} numberOfLines={2}>
+                        {c.note}
+                      </Text>
+                    ) : null}
+                    <View style={{ flexDirection: "row", gap: 6, marginTop: 4 }}>
+                      {!c.completed && (
+                        <View style={styles.callTag}>
+                          <Text style={styles.callTagText}>Incomplete · -1</Text>
+                        </View>
+                      )}
+                      {c.duration_seconds ? (
+                        <Text style={styles.callMeta}>
+                          {Math.floor(c.duration_seconds / 60)}m {c.duration_seconds % 60}s
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+                  <Text style={styles.callScore}>
+                    {c.score}
+                    <Text style={styles.callScoreMax}>/{c.max}</Text>
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </>
+        )}
+
         {/* Skill breakdown */}
         <Text style={styles.sectionTitle}>Skill Breakdown</Text>
         <View style={styles.skillList}>
@@ -294,4 +334,31 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   secondaryBtnText: { color: colors.textPrimary, fontWeight: "600", fontSize: 14 },
+  callsList: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    borderWidth: 1, borderColor: colors.border,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    gap: spacing.sm,
+  },
+  callRow: {
+    flexDirection: "row", alignItems: "center", gap: spacing.md,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1, borderBottomColor: colors.surfaceAlt,
+  },
+  callBubble: {
+    width: 28, height: 28, borderRadius: 999, backgroundColor: colors.primary,
+    alignItems: "center", justifyContent: "center",
+  },
+  callBubbleText: { color: colors.primaryFg, fontWeight: "800", fontSize: 12 },
+  callTitle: { fontSize: 14, fontWeight: "700", color: colors.textPrimary },
+  callNote: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+  callTag: {
+    backgroundColor: "#FEE2E2", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999,
+  },
+  callTagText: { color: colors.danger, fontSize: 10, fontWeight: "800", letterSpacing: 0.5 },
+  callMeta: { fontSize: 10, color: colors.textTertiary, fontWeight: "600", alignSelf: "center" },
+  callScore: { fontSize: 22, fontWeight: "800", color: colors.textPrimary },
+  callScoreMax: { fontSize: 12, color: colors.textTertiary, fontWeight: "700" },
 });

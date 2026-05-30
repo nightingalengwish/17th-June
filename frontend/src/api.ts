@@ -109,6 +109,70 @@ export const api = {
     request<any>(`/fluency/current?guest_id=${encodeURIComponent(guestId)}`),
   fluencyHistory: (guestId: string) =>
     request<{ history: any[] }>(`/fluency/history?guest_id=${encodeURIComponent(guestId)}`),
+  // Phase 2: Pronunciation + Part B
+  fluencyPronunciationParagraphs: (assessmentId: string, guestId: string) =>
+    request<{ paragraphs: { id: string; text: string }[] }>(
+      `/fluency/${assessmentId}/pronunciation/paragraphs?guest_id=${encodeURIComponent(guestId)}`,
+    ),
+  fluencyPronunciationSubmit: (
+    assessmentId: string,
+    qIdx: number,
+    guestId: string,
+    audioB64: string,
+    audioFormat: string,
+  ) =>
+    request<{ q_idx: number; transcript: string; score: number; note: string }>(
+      `/fluency/${assessmentId}/pronunciation/${qIdx}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ guest_id: guestId, audio_b64: audioB64, audio_format: audioFormat }),
+      },
+    ),
+  fluencyPartbSetup: (assessmentId: string, guestId: string) =>
+    request<{
+      scenarios: {
+        idx: number; id: string; title: string; subtitle: string;
+        user_role: string; ai_role: string; company: string;
+        issue: string; issue_tag: string; instructions: string;
+      }[];
+      calls: any[];
+    }>(`/fluency/${assessmentId}/partb/setup`, {
+      method: "POST",
+      body: JSON.stringify({ guest_id: guestId }),
+    }),
+  fluencyPartbTurn: (
+    assessmentId: string,
+    callIdx: number,
+    guestId: string,
+    audioB64: string,
+    audioFormat: string,
+  ) =>
+    request<{ user_transcript: string; ai_text: string; ai_audio_b64: string; turn_count: number }>(
+      `/fluency/${assessmentId}/partb/${callIdx}/turn`,
+      {
+        method: "POST",
+        body: JSON.stringify({ guest_id: guestId, audio_b64: audioB64, audio_format: audioFormat }),
+      },
+    ),
+  fluencyPartbEnd: (
+    assessmentId: string,
+    callIdx: number,
+    guestId: string,
+    durationSeconds: number,
+    completed: boolean,
+  ) =>
+    request<{ call_idx: number; score: number; max: number; completed: boolean; skills: any; note: string }>(
+      `/fluency/${assessmentId}/partb/${callIdx}/end`,
+      {
+        method: "POST",
+        body: JSON.stringify({ guest_id: guestId, duration_seconds: durationSeconds, completed }),
+      },
+    ),
+  fluencyFinalize: (assessmentId: string, guestId: string, skipPartB = false) =>
+    request<any>(`/fluency/${assessmentId}/finalize`, {
+      method: "POST",
+      body: JSON.stringify({ guest_id: guestId, skip_part_b: skipPartB }),
+    }),
   // Admin
   adminLogin: (pin: string) =>
     request<{ ok: boolean }>("/admin/login", {

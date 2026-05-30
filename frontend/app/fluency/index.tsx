@@ -121,19 +121,13 @@ export default function FluencyIntro() {
           <SkillRow icon="book-open" label="Vocabulary" weight="25%" />
           <SkillRow icon="edit-3" label="Sentence Formation" weight="20%" />
           <SkillRow icon="check-circle" label="Grammar" weight="15%" />
-          <SkillRow icon="mic" label="Pronunciation" weight="10%" muted hint="Phase 2" />
+          <SkillRow icon="mic" label="Pronunciation" weight="10%" />
         </View>
 
         {/* Quick info */}
         <View style={styles.infoCard}>
           <Feather name="clock" size={16} color={colors.textSecondary} />
-          <Text style={styles.infoText}>~8–10 minutes · 18 questions · 4 skills</Text>
-        </View>
-        <View style={styles.infoCard}>
-          <Feather name="info" size={16} color={colors.textSecondary} />
-          <Text style={styles.infoText}>
-            Phase 1 is live. Part B (3 live AI calls) and Pronunciation come in Phase 2.
-          </Text>
+          <Text style={styles.infoText}>~15–20 min · Part A (20 Qs) + Part B (3 voice calls)</Text>
         </View>
 
         {/* CTA buttons */}

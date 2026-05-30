@@ -189,11 +189,11 @@ metadata:
 
 test_plan:
   current_focus:
-    - "Fluency assessment endpoints"
-    - "Fluency Assessment intro / start screen"
-    - "Fluency Assessment runner (Part A)"
-    - "Fluency Result screen"
-    - "Dashboard Fluency card"
+    - "Fluency Phase 2 — Pronunciation endpoint"
+    - "Fluency Phase 2 — Part B setup / turn / end / finalize endpoints"
+    - "Fluency Assessment runner with Pronunciation section"
+    - "Part B Lobby + Call screens"
+    - "Updated Result screen with Part B breakdown"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
@@ -201,13 +201,26 @@ test_plan:
 agent_communication:
   - agent: "main"
     message: |
-      Phase 1 of Fluency Assessment is complete. 4 skills graded, Phase 2 (Pronunciation +
-      3 AI voice calls) is intentionally deferred. Backend endpoints smoke-tested via curl.
-      Frontend screens visually verified via screenshots. Please run full E2E:
-        1. Open /fluency from dashboard card → Start Assessment.
-        2. Complete one full assessment: play a listening clip, type answers, choose MCQs,
-           write a sentence. Verify all 18 questions display + Next/Back work.
-        3. Submit and verify Result screen shows score, level, skill bars, strengths.
-        4. Navigate to /fluency/history → verify the new entry appears.
-        5. Go back to dashboard → verify the Fluency card now shows score + level badge.
-      Guest-id auth (no login). EMERGENT_LLM_KEY used for all GPT calls.
+      PHASE 2 SHIPPED. Added pronunciation grading + 3 Part-B AI calls + finalize endpoint.
+      Backend changes:
+        - POST /api/fluency/{id}/pronunciation/{q_idx}     → Whisper STT + GPT 0-2 grade.
+        - GET  /api/fluency/{id}/pronunciation/paragraphs  → returns 2 paragraphs for this assessment.
+        - POST /api/fluency/{id}/partb/setup               → returns 3 scenarios (Customer / Job Interview / Agent).
+        - POST /api/fluency/{id}/partb/{call_idx}/turn     → audio_b64 in → STT + AI reply + TTS audio out.
+        - POST /api/fluency/{id}/partb/{call_idx}/end      → grades call 0-20, deducts 1 if <5min.
+        - POST /api/fluency/{id}/finalize                  → combines Part A + Part B → final /100 result.
+        - /complete now sets status="part_a_done" (not "completed"). /finalize is the new "done".
+        - SPEC ENFORCED in system prompt: slow speech, neutral accent, short sentences, one Q at a time.
+      Frontend changes:
+        - assessment.tsx now has 5 sections (pronunciation Q1+Q2 added). Total = 20 Qs (was 18).
+        - Submit Part A → route to /fluency/partb.
+        - /fluency/partb shows 3 scenario cards + skip option.
+        - /fluency/partb/[call] is the call screen with mic, 10-min countdown, transcript bubbles,
+          end-call summary modal with per-skill breakdown.
+        - Result screen now shows Part B call results section.
+        - Intro screen no longer marks pronunciation "Phase 2".
+      Please run BOTH backend (new endpoints) and a full E2E (Part A → Pronunciation → Part B → Result).
+      Note: for Part B turns the listening transcript is long-lived in the doc; calls are reusable
+      (user can re-take). Mic permissions handled via existing utils.
+      Phase 1 tests (the prior 26 cases) should still pass — the only behaviour change is /complete
+      now leaves status="part_a_done"; backwards compat needed only if older tests expected "completed".
