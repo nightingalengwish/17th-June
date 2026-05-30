@@ -270,11 +270,19 @@ function InteractiveTranscript({ transcript, annotatedUserLines }: { transcript:
   }, []);
 
   const speakWord = useCallback(async (w: string) => {
+    // Use device-native TTS for instant playback (no network round-trip)
     try {
-      const r = await api.sayWord(w);
-      if (r?.audio_b64) await playBase64Mp3(r.audio_b64);
-    } catch (e) {
-      console.warn("speakWord failed", e);
+      const Speech: any = await import("expo-speech");
+      Speech.stop?.();
+      Speech.speak(w, { rate: 0.95, pitch: 1.0 });
+    } catch {
+      // Fallback to network TTS if expo-speech fails for any reason
+      try {
+        const r = await api.sayWord(w);
+        if (r?.audio_b64) await playBase64Mp3(r.audio_b64);
+      } catch (e) {
+        console.warn("speakWord failed", e);
+      }
     }
   }, []);
 
