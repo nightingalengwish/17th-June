@@ -40,7 +40,9 @@ type Msg = { role: "user" | "assistant"; content: string; ts?: string };
 export default function CallScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id } = useLocalSearchParams<{ id: string; role?: string }>();
+  const params = useLocalSearchParams<{ role?: string }>();
+  const roleChoice: "agent" | "customer" = params.role === "customer" ? "customer" : "agent";
 
   const [scenario, setScenario] = useState<any | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -53,6 +55,8 @@ export default function CallScreen() {
   const [lastAiAudio, setLastAiAudio] = useState<string>("");
   const [handsFree, setHandsFree] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
+  const [showCaptions, setShowCaptions] = useState(false);
+  const [showCompanyBanner, setShowCompanyBanner] = useState(true);
 
   const startTimeRef = useRef<number>(Date.now());
   const transcriptRef = useRef<ScrollView | null>(null);
@@ -111,7 +115,7 @@ export default function CallScreen() {
       const guestId = await getGuestId();
       const sc = await api.getScenario(id);
       setScenario(sc);
-      const startResp = await api.startSession(sc.id, guestId, "nova");
+      const startResp = await api.startSession(sc.id, guestId, "nova", roleChoice);
       setSessionId(startResp.session_id);
       setMessages([{ role: "assistant", content: startResp.ai_text }]);
       setLastAiAudio(startResp.ai_audio_b64 || "");
@@ -296,6 +300,12 @@ export default function CallScreen() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!scenario?.company || !showCompanyBanner) return;
+    const t = setTimeout(() => setShowCompanyBanner(false), 4500);
+    return () => clearTimeout(t);
+  }, [scenario?.company, showCompanyBanner]);
+
   const sendText = useCallback(async () => {
     const txt = textInput.trim();
     if (!txt || !sessionId) return;
@@ -401,8 +411,29 @@ export default function CallScreen() {
               <Text style={styles.timer} testID="call-timer">{fmt(elapsed)}</Text>
             </View>
           </View>
-          <View style={styles.iconBtn} />
+          <TouchableOpacity
+            onPress={() => setShowCaptions((c) => !c)}
+            style={[styles.iconBtn, showCaptions && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+            testID="captions-toggle"
+          >
+            <Text style={[styles.ccText, showCaptions && { color: colors.primaryFg }]}>CC</Text>
+          </TouchableOpacity>
         </View>
+
+        {/* COMPANY BANNER */}
+        {scenario.company && showCompanyBanner && (
+          <View style={styles.companyBanner} testID="company-banner">
+            <Feather name="phone-incoming" size={14} color="#065F46" />
+            <Text style={styles.companyBannerText}>
+              {roleChoice === "customer"
+                ? `Calling ${scenario.company}…`
+                : `You are taking this call for ${scenario.company}`}
+            </Text>
+            <TouchableOpacity onPress={() => setShowCompanyBanner(false)} testID="dismiss-banner">
+              <Feather name="x" size={14} color="#065F46" />
+            </TouchableOpacity>
+          </View>
+        )}
 
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           {/* CUSTOMER INFO PANEL */}
@@ -484,33 +515,51 @@ export default function CallScreen() {
             )}
           </TouchableOpacity>
 
-          {/* TRANSCRIPT */}
-          <View style={styles.transcriptCard}>
-            <Text style={styles.transcriptHeader}>LIVE TRANSCRIPT</Text>
-            <ScrollView
-              ref={transcriptRef}
-              style={styles.transcriptScroll}
-              contentContainerStyle={{ paddingBottom: spacing.sm }}
-              testID="transcript-scroll"
-            >
-              {messages.map((m, i) => (
-                <View
-                  key={i}
-                  style={[styles.bubble, m.role === "user" ? styles.bubbleUser : styles.bubbleAi]}
-                >
-                  <Text style={[styles.bubbleRole, m.role === "user" && styles.bubbleRoleUser]}>
-                    {m.role === "user" ? "YOU" : customerName.toUpperCase()}
-                  </Text>
-                  <Text style={[styles.bubbleText, m.role === "user" && styles.bubbleTextUser]}>{m.content}</Text>
-                </View>
-              ))}
-              {phase === "thinking" && (
-                <View style={[styles.bubble, styles.bubbleAi]}>
-                  <ActivityIndicator color={colors.textSecondary} size="small" />
-                </View>
-              )}
-            </ScrollView>
-          </View>
+          {/* TRANSCRIPT / CAPTIONS */}
+          {showCaptions ? (
+            <View style={styles.transcriptCard}>
+              <Text style={styles.transcriptHeader}>LIVE TRANSCRIPT · CC ON</Text>
+              <ScrollView
+                ref={transcriptRef}
+                style={styles.transcriptScroll}
+                contentContainerStyle={{ paddingBottom: spacing.sm }}
+                testID="transcript-scroll"
+              >
+                {messages.map((m, i) => (
+                  <View
+                    key={i}
+                    style={[styles.bubble, m.role === "user" ? styles.bubbleUser : styles.bubbleAi]}
+                  >
+                    <Text style={[styles.bubbleRole, m.role === "user" && styles.bubbleRoleUser]}>
+                      {m.role === "user" ? "YOU" : customerName.toUpperCase()}
+                    </Text>
+                    <Text style={[styles.bubbleText, m.role === "user" && styles.bubbleTextUser]}>{m.content}</Text>
+                  </View>
+                ))}
+                {phase === "thinking" && (
+                  <View style={[styles.bubble, styles.bubbleAi]}>
+                    <ActivityIndicator color={colors.textSecondary} size="small" />
+                  </View>
+                )}
+              </ScrollView>
+            </View>
+          ) : (
+            // Running captions — only show the latest line and only while someone is "speaking"
+            (phase === "ai_speaking" || phase === "listening" || phase === "thinking") && messages.length > 0 ? (
+              <View style={styles.captionBox} testID="running-captions">
+                <Text style={styles.captionRole}>
+                  {phase === "listening" ? "YOU" : customerName.toUpperCase()}
+                </Text>
+                <Text style={styles.captionText} numberOfLines={3}>
+                  {phase === "thinking"
+                    ? "…"
+                    : phase === "listening"
+                      ? (messages[messages.length - 1]?.role === "user" ? messages[messages.length - 1].content : "Listening…")
+                      : messages[messages.length - 1]?.content || ""}
+                </Text>
+              </View>
+            ) : null
+          )}
         </ScrollView>
 
         {/* BOTTOM CONTROLS */}
@@ -713,6 +762,29 @@ const styles = StyleSheet.create({
   handsFreeChipTextActive: { color: "#065F46" },
   levelBar: { width: 40, height: 4, borderRadius: 2, backgroundColor: "rgba(6,95,70,0.15)", overflow: "hidden" },
   levelFill: { height: 4, backgroundColor: "#10B981" },
+
+  ccText: { fontSize: 11, fontWeight: "700", color: colors.textPrimary, letterSpacing: 0.5 },
+  companyBanner: {
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.sm,
+    backgroundColor: "#D1FAE5",
+    borderWidth: 1,
+    borderColor: "#6EE7B7",
+    borderRadius: radii.button,
+    padding: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  companyBannerText: { flex: 1, fontSize: 13, fontWeight: "700", color: "#065F46" },
+  captionBox: {
+    marginTop: spacing.md,
+    backgroundColor: colors.primary,
+    borderRadius: radii.card,
+    padding: spacing.md,
+  },
+  captionRole: { fontSize: 10, fontWeight: "700", color: "rgba(255,255,255,0.55)", letterSpacing: 1, marginBottom: 4 },
+  captionText: { fontSize: 16, lineHeight: 22, color: colors.primaryFg, fontWeight: "500" },
 
   transcriptCard: {
     backgroundColor: colors.surface,

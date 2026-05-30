@@ -62,10 +62,10 @@ export const api = {
   },
   getScenario: (id: string) => request<any>(`/scenarios/${id}`),
   stats: (guestId: string) => request<any>(`/stats?guest_id=${encodeURIComponent(guestId)}`),
-  startSession: (scenarioId: string, guestId: string, voice = "nova") =>
+  startSession: (scenarioId: string, guestId: string, voice = "nova", roleChoice: "agent" | "customer" = "agent") =>
     request<any>("/sessions/start", {
       method: "POST",
-      body: JSON.stringify({ scenario_id: scenarioId, guest_id: guestId, voice }),
+      body: JSON.stringify({ scenario_id: scenarioId, guest_id: guestId, voice, role_choice: roleChoice }),
     }),
   sessionTurn: (
     sessionId: string,

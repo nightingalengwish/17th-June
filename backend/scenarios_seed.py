@@ -4,6 +4,7 @@ from typing import List, Dict, Any
 SCENARIOS: List[Dict[str, Any]] = [
     {
         "id": "scn-001",
+        "company": "Vogue Closet",
         "title": "Pre-order query: Red Dress",
         "category": "ecommerce",
         "difficulty": "Beginner",
@@ -31,6 +32,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-002",
+        "company": "Vogue Closet",
         "title": "Post-delivery refund: Wrong Size",
         "category": "ecommerce",
         "difficulty": "Intermediate",
@@ -58,6 +60,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-003",
+        "company": "Westminster Court Hotels",
         "title": "Hotel Booking: Trip to London",
         "category": "hospitality",
         "difficulty": "Intermediate",
@@ -86,6 +89,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-004",
+        "company": None,
         "title": "Tea Party: Discussing Hobbies",
         "category": "social",
         "difficulty": "Beginner",
@@ -110,6 +114,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-005",
+        "company": "Deluxe Cars — Nissan UAE",
         "title": "Car Sales: Nissan Patrol Inquiry",
         "category": "sales",
         "difficulty": "Advanced",
@@ -137,6 +142,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-006",
+        "company": "QuickBite Food Delivery",
         "title": "Stale Food Delivery: Replacement Request",
         "category": "food",
         "difficulty": "Intermediate",
@@ -163,6 +169,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-007",
+        "company": "Apollo Health City",
         "title": "Hospital Appointment Booking",
         "category": "healthcare",
         "difficulty": "Beginner",
@@ -188,6 +195,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-008",
+        "company": "Voyager Travels",
         "title": "Travel Agent: Visa + Flight Booking",
         "category": "travel",
         "difficulty": "Advanced",
@@ -216,6 +224,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-009",
+        "company": None,
         "title": "Planning a Surprise Success Party",
         "category": "social",
         "difficulty": "Intermediate",
@@ -240,6 +249,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-010",
+        "company": "Indane Gas Services",
         "title": "LPG Address Change After Shifting",
         "category": "utility",
         "difficulty": "Beginner",
@@ -265,6 +275,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-011",
+        "company": "ACT Fibernet",
         "title": "Internet Connection Complaint",
         "category": "telecom",
         "difficulty": "Intermediate",
@@ -291,6 +302,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-012",
+        "company": "Emirates Airlines",
         "title": "Airline Baggage Issue",
         "category": "travel",
         "difficulty": "Intermediate",
@@ -317,6 +329,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-013",
+        "company": "Aer Rooftop, Four Seasons",
         "title": "Restaurant Reservation Booking",
         "category": "hospitality",
         "difficulty": "Beginner",
@@ -342,6 +355,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-014",
+        "company": "Google Pixel Care",
         "title": "Mobile Phone Warranty Replacement",
         "category": "telecom",
         "difficulty": "Intermediate",
@@ -368,6 +382,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-015",
+        "company": "HDFC Bank Cards",
         "title": "Bank Credit Card Issue",
         "category": "banking",
         "difficulty": "Advanced",
@@ -393,6 +408,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-016",
+        "company": "Hyperscale Systems",
         "title": "Interview Scheduling Call",
         "category": "professional",
         "difficulty": "Beginner",
@@ -419,6 +435,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-017",
+        "company": "Voyager Travels",
         "title": "Tour Package Inquiry: Bali",
         "category": "travel",
         "difficulty": "Intermediate",
@@ -445,6 +462,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-018",
+        "company": "Dell ProSupport India",
         "title": "Laptop Technical Support",
         "category": "telecom",
         "difficulty": "Advanced",
@@ -471,6 +489,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-019",
+        "company": "DataSkill Academy",
         "title": "Online Course Enrollment Help",
         "category": "education",
         "difficulty": "Beginner",
@@ -496,6 +515,7 @@ SCENARIOS: List[Dict[str, Any]] = [
     },
     {
         "id": "scn-020",
+        "company": "MediPlus Pharmacy",
         "title": "Pharmacy Medicine Availability",
         "category": "healthcare",
         "difficulty": "Beginner",

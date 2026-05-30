@@ -19,6 +19,7 @@ export default function ScenarioDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [scenario, setScenario] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
+  const [role, setRole] = useState<"agent" | "customer">("agent");
 
   useEffect(() => {
     if (!id) return;
@@ -80,11 +81,35 @@ export default function ScenarioDetail() {
         </View>
 
         <Section title="Your Role">
-          <Text style={styles.body}>{scenario.user_role}</Text>
-        </Section>
-
-        <Section title="AI Plays">
-          <Text style={styles.body}>{scenario.ai_role}</Text>
+          <View style={styles.roleRow}>
+            <TouchableOpacity
+              onPress={() => setRole("agent")}
+              style={[styles.roleBtn, role === "agent" && styles.roleBtnActive]}
+              testID="role-agent"
+            >
+              <Feather name="briefcase" size={14} color={role === "agent" ? colors.primaryFg : colors.textPrimary} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.roleLabel, role === "agent" && styles.roleLabelActive]}>I'm the Agent</Text>
+                <Text style={[styles.roleSub, role === "agent" && styles.roleSubActive]} numberOfLines={2}>
+                  {scenario.user_role}
+                  {scenario.company ? ` · ${scenario.company}` : ""}
+                </Text>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setRole("customer")}
+              style={[styles.roleBtn, role === "customer" && styles.roleBtnActive]}
+              testID="role-customer"
+            >
+              <Feather name="user" size={14} color={role === "customer" ? colors.primaryFg : colors.textPrimary} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.roleLabel, role === "customer" && styles.roleLabelActive]}>I'm the Customer</Text>
+                <Text style={[styles.roleSub, role === "customer" && styles.roleSubActive]} numberOfLines={2}>
+                  {scenario.ai_role}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </View>
         </Section>
 
         <Section title="Context">
@@ -128,7 +153,7 @@ export default function ScenarioDetail() {
       <View style={styles.footer}>
         <TouchableOpacity
           style={styles.callBtn}
-          onPress={() => router.push({ pathname: "/call/[id]", params: { id: scenario.id } })}
+          onPress={() => router.push({ pathname: "/call/[id]", params: { id: scenario.id, role } })}
           testID="start-call-button"
         >
           <Feather name="phone-call" size={18} color={colors.primaryFg} />
@@ -248,4 +273,21 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   callBtnText: { color: colors.primaryFg, fontWeight: "700", fontSize: 16 },
+  roleRow: { flexDirection: "row", gap: spacing.sm },
+  roleBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radii.card,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  roleBtnActive: { borderColor: colors.primary, backgroundColor: colors.primary },
+  roleLabel: { fontSize: 13, fontWeight: "700", color: colors.textPrimary },
+  roleLabelActive: { color: colors.primaryFg },
+  roleSub: { fontSize: 11, color: colors.textSecondary, marginTop: 2 },
+  roleSubActive: { color: "rgba(255,255,255,0.7)" },
 });

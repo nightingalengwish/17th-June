@@ -89,6 +89,7 @@ class StartSessionIn(BaseModel):
     scenario_id: str
     guest_id: str
     voice: Optional[str] = "nova"
+    role_choice: Optional[str] = "agent"   # "agent" (default) or "customer"
 
 
 class TurnIn(BaseModel):
@@ -184,29 +185,52 @@ async def synth_tts_b64(text: str, voice: str = "nova") -> str:
 # ---------------------------------------------------------------------------
 # Chat helpers
 # ---------------------------------------------------------------------------
-def _system_prompt_for(scenario: Dict[str, Any]) -> str:
+GLOBAL_GUARDRAILS = (
+    "STRICT GUARDRAILS — read carefully:\n"
+    "1. ONLY discuss details in the CUSTOMER INFO block above. If the user asks about anything outside it, say you don't have that info / you'd need to check.\n"
+    "2. DO NOT quiz the user on technical knowledge (e.g., 'which has more HP?', 'what's the warranty in years?'). Their goal is to PRACTISE ENGLISH, not technical recall.\n"
+    "3. Stay in character. Keep replies 1-3 short sentences. Speak like a real phone call.\n"
+    "4. NEVER correct the user's English, NEVER teach grammar, NEVER mention you are an AI.\n"
+    "5. If you don't know something, say a natural 'hmm, I'm not sure, can you check?' rather than inventing facts.\n"
+)
+
+
+def _system_prompt_for(scenario: Dict[str, Any], role_choice: str = "agent") -> str:
+    """Build a system prompt depending on who the user plays."""
+    company = scenario.get("company") or "an unnamed company"
+    customer_info_block = "\n".join(
+        f"- {k.replace('_', ' ').title()}: {v}" for k, v in (scenario.get("customer_info") or {}).items()
+    )
+
+    if role_choice == "customer":
+        # User plays the CUSTOMER → AI plays the professional agent at `company`
+        return (
+            f"You are a professional {scenario['user_role']} at {company}. "
+            "You speak warm, courteous business English. Handle the customer's request following standard policy. "
+            "Be helpful, empathetic, and confident. Identify the company in your greeting.\n\n"
+            f"=== CUSTOMER FILE (on your screen, do NOT reveal at once) ===\n{customer_info_block}\n\n"
+            f"=== SCENARIO ===\nA customer is calling about: {scenario['title']}.\nContext: {scenario['context']}\n\n"
+            f"{GLOBAL_GUARDRAILS}"
+        )
+
+    # Default: user plays the AGENT at `company`, AI plays the customer/caller
     return (
         f"{scenario['ai_system_prompt']}\n\n"
         f"=== ROLEPLAY CONTEXT ===\n"
         f"Scenario: {scenario['title']}\n"
         f"You (AI) are: {scenario['ai_role']}\n"
-        f"User is: {scenario['user_role']}\n"
+        f"User is: {scenario['user_role']} working at {company}.\n"
         f"Setting: {scenario['context']}\n"
         f"Hidden challenges: {', '.join(scenario.get('hidden_challenges', []))}\n\n"
-        f"Strict rules:\n"
-        f"- Stay 100% in character as {scenario['ai_role']}.\n"
-        f"- This is a SPOKEN phone call. Keep every reply to 1-3 short sentences.\n"
-        f"- Speak naturally — contractions, conversational fillers ok.\n"
-        f"- NEVER coach, NEVER correct the user's English, NEVER mention you are an AI.\n"
-        f"- React emotionally where natural (impatient, relieved, worried, excited).\n"
-        f"- If the user is silent or unclear, ask 'Hello? Are you there?'.\n"
+        f"=== KNOWN FACTS (do NOT invent more) ===\n{customer_info_block}\n\n"
+        f"{GLOBAL_GUARDRAILS}"
     )
 
 
-async def _ai_reply(scenario: Dict[str, Any], session_id: str, history: List[Dict[str, str]], user_text: str, fast: bool = False) -> str:
+async def _ai_reply(scenario: Dict[str, Any], session_id: str, history: List[Dict[str, str]], user_text: str, fast: bool = False, role_choice: str = "agent") -> str:
     """Call GPT-4o (or mini in fast mode) with full history for an in-character reply."""
     model = "gpt-4o-mini" if fast else CHAT_MODEL_NAME
-    sys_msg = _system_prompt_for(scenario)
+    sys_msg = _system_prompt_for(scenario, role_choice)
     if fast:
         sys_msg += "\n\nIMPORTANT: This is HANDS-FREE mode. Keep replies to a MAX of 2 short sentences."
     chat = LlmChat(
@@ -407,12 +431,26 @@ async def start_session(payload: StartSessionIn):
         raise HTTPException(404, "Scenario not found")
 
     session_id = f"sess-{uuid.uuid4().hex[:10]}"
-    opening = scenario["opening_line"]
+    role_choice = payload.role_choice if payload.role_choice in ("agent", "customer") else "agent"
+    company = scenario.get("company") or ""
+
+    # Decide opening line based on role
+    if role_choice == "customer":
+        # AI plays the executive at the company → AI greets first
+        if company:
+            opening = f"Thank you for calling {company}, this is Alex speaking. How may I help you today?"
+        else:
+            opening = "Hello, this is Alex speaking. How may I help you today?"
+    else:
+        # Default: AI is the customer/caller (existing behaviour)
+        opening = scenario["opening_line"]
 
     session_doc = {
         "id": session_id,
         "scenario_id": scenario["id"],
         "scenario_title": scenario["title"],
+        "company": company,
+        "role_choice": role_choice,
         "guest_id": payload.guest_id,
         "started_at": _now().isoformat(),
         "ended_at": None,
@@ -422,7 +460,6 @@ async def start_session(payload: StartSessionIn):
     }
     await sessions_col.insert_one(session_doc.copy())
 
-    # Generate TTS for the opening line
     try:
         audio_b64 = await synth_tts_b64(opening, voice=payload.voice or "nova")
     except Exception as exc:
@@ -432,6 +469,8 @@ async def start_session(payload: StartSessionIn):
     return {
         "session_id": session_id,
         "scenario": scenario,
+        "company": company,
+        "role_choice": role_choice,
         "ai_text": opening,
         "ai_audio_b64": audio_b64,
     }
@@ -465,7 +504,11 @@ async def session_turn(session_id: str, payload: TurnIn):
 
     # --- 3) call GPT for AI reply ---
     try:
-        ai_text = await _ai_reply(scenario, session_id, messages, user_text, fast=bool(payload.fast))
+        ai_text = await _ai_reply(
+            scenario, session_id, messages, user_text,
+            fast=bool(payload.fast),
+            role_choice=session.get("role_choice", "agent"),
+        )
     except Exception as exc:
         logger.exception("AI reply failed: %s", exc)
         raise HTTPException(500, f"AI reply failed: {exc}")
