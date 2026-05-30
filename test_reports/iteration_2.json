@@ -1,0 +1,35 @@
+{
+  "summary": "Full Phase 1 testing of new Fluency Assessment feature. Backend pytest: 26/26 passed (start pack shape with 6/5/3/4 items, leak-checks for correct_index/model_answer/key_points, complete endpoint with balanced + low-score paths, result persistence, current for new-guest & post-completion, history, level mapping table, 404). Frontend (mobile viewport 390x844): dashboard fluency card visible, tapping navigates to /fluency intro showing 5 skills with correct weightages and Phase 2 tag on Pronunciation, Start Assessment generates pack (~12s), runner shows 'Question 1 of 18' with 'Play Audio Clip (3/3 plays left)' button, Next correctly disabled (opacity 0.5, aria-disabled=true) until input has content, all 18 questions navigated across Listening/Vocab/Grammar/Sentence sections, Q18 button label switches to 'Submit Assessment', grading screen shows result with big score, level badge (D3 / Very Limited for our test answers), 5-skill breakdown with pronunciation row rendered as '—', Strengths + Areas to Improve cards rendered, history list reflects the new attempt, dashboard card updates with score/level/date. 0 console errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_fluency.py",
+    "/app/test_reports/pytest/fluency_results.xml"
+  ],
+  "action_items": [
+    "None blocking. (Optional) Sparkline on /fluency/history only renders with 2+ entries which matches spec — verified single-entry path; main agent may wish to add an explicit empty-sparkline message or smoke-test with 2 entries separately."
+  ],
+  "critical_code_review_comments": [
+    "server.py is now ~1280 lines after adding fluency endpoints — well past the 700-line guideline. Recommend splitting into modules: routes/sessions.py, routes/fluency.py, services/llm.py, services/scoring.py.",
+    "_grade_free_text_answers returns a dict but type annotation says Dict[str, List[int]] while it now also returns string-list notes — annotation mismatch (cosmetic).",
+    "FluencyCompleteIn.answers is Dict[str, Any] — server trusts user-supplied list lengths and pads with [\"\"]/0 defensively which is good, but adding Pydantic field validators would harden the API surface.",
+    "Free-text grading is a single GPT call that can fail to parse — current fallback awards 1/2 to every item, which can inflate scores on parse failure; consider awarding 0 or surfacing a 'grading_partial' flag.",
+    "fluency_col.find_one in /fluency/{id}/complete returns Mongo _id even though we don't return it — current code passes through .get('result') so it's fine, but if doc serialization is added later the _id leak must be excluded."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_fluency.py (new)",
+    "/app/test_reports/pytest/fluency_results.xml (generated)",
+    "/app/test_reports/iteration_2.json (new)"
+  ],
+  "success_rate": {"backend": "100% (26/26)", "frontend": "100% of fluency E2E flow (intro → 18Q runner → grading → result → history → dashboard refresh)"},
+  "seed_data_creation": "Two TEST_ fluency assessments created during pytest (perfect-ish answers @ score band 20-100, and empty/wrong @ <40). One additional E2E assessment created via UI (score 17 / D3 — expected for generic free-text answers).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend base = EXPO_PUBLIC_BACKEND_URL from /app/frontend/.env. Pytest entry: pytest /app/backend/tests/test_fluency.py -v. UI flow: / → tap 'fluency-card' → /fluency → tap 'start-fluency' (waits ~10-15s on real GPT) → /fluency/assessment with testIDs play-listen-clip, listening-input, mcq-vocabulary-{0..3}, mcq-grammar-{0..3}, sentence-input, next-question, prev-question, quit-fluency. Result page testIDs: practice-cta, see-history-cta, result-home, result-share. Each playwright run starts with a fresh AsyncStorage guest_id so empty-state CTA is observable.",
+  "rca_of_issue": "N/A — no bugs found. Level mapping table from server.py (FLUENCY_LEVELS) matches the spec exactly: 95+ Native, 90 A1, 80 A2, 70 B1, 60 B2, 50 C1, 40 C2, 30 D1, 20 D2, <20 D3. Score formula renormalises weights over the 4 active skills (90 total) since pronunciation is Phase 2 — verified score stays in 0-100 band. Balanced grading prompt confirmed via the empty-answers test producing total_score < 40."
+}

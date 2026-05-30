@@ -253,19 +253,19 @@ type AnnotatedLine = { original: string; segments: Seg[] };
 type Msg = { role: "user" | "assistant"; content: string };
 
 function InteractiveTranscript({ transcript, annotatedUserLines }: { transcript: Msg[]; annotatedUserLines: AnnotatedLine[] }) {
-  const [wordModal, setWordModal] = useState<{ word: string; loading: boolean; meaning: string; synonyms: string[]; example: string } | null>(null);
+  const [wordModal, setWordModal] = useState<{ word: string; loading: boolean; meaning: string; phonetic: string; synonyms: string[]; example: string } | null>(null);
   const [suggestionToast, setSuggestionToast] = useState<{ type: "red" | "yellow"; original: string; suggestion: string } | null>(null);
   const tapTimerRef = useRef<any>(null);
 
   const openWord = useCallback(async (w: string) => {
     const clean = w.replace(/[^A-Za-z\-']/g, "");
     if (!clean) return;
-    setWordModal({ word: clean, loading: true, meaning: "", synonyms: [], example: "" });
+    setWordModal({ word: clean, loading: true, meaning: "", phonetic: "", synonyms: [], example: "" });
     try {
       const data = await api.defineWord(clean);
-      setWordModal({ word: clean, loading: false, meaning: data.meaning || "", synonyms: data.synonyms || [], example: data.example || "" });
+      setWordModal({ word: clean, loading: false, meaning: data.meaning || "", phonetic: data.phonetic || "", synonyms: data.synonyms || [], example: data.example || "" });
     } catch {
-      setWordModal({ word: clean, loading: false, meaning: "Couldn't fetch meaning.", synonyms: [], example: "" });
+      setWordModal({ word: clean, loading: false, meaning: "Couldn't fetch meaning.", phonetic: "", synonyms: [], example: "" });
     }
   }, []);
 
@@ -370,7 +370,12 @@ function InteractiveTranscript({ transcript, annotatedUserLines }: { transcript:
         <Pressable style={styles.modalBackdrop} onPress={() => setWordModal(null)}>
           <Pressable style={styles.wordCard} onPress={(e) => e.stopPropagation()}>
             <View style={styles.wordHeader}>
-              <Text style={styles.wordTitle}>{wordModal?.word}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.wordTitle}>{wordModal?.word}</Text>
+                {!!wordModal?.phonetic && (
+                  <Text style={styles.wordPhonetic} testID="word-phonetic">{wordModal.phonetic}</Text>
+                )}
+              </View>
               <TouchableOpacity onPress={() => wordModal && speakWord(wordModal.word)} style={styles.wordSpeakBtn} testID="speak-word">
                 <Feather name="volume-2" size={16} color={colors.primaryFg} />
               </TouchableOpacity>
@@ -584,6 +589,7 @@ const styles = StyleSheet.create({
   },
   wordHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: spacing.md },
   wordTitle: { fontSize: 24, fontWeight: "800", color: colors.textPrimary, textTransform: "lowercase" },
+  wordPhonetic: { fontSize: 14, color: colors.textSecondary, marginTop: 2, fontStyle: "italic", fontFamily: "monospace" },
   wordSpeakBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.primary, alignItems: "center", justifyContent: "center" },
   wordSection: { fontSize: 10, fontWeight: "800", letterSpacing: 1.5, color: colors.textTertiary, marginTop: spacing.md, marginBottom: 4 },
   wordMeaning: { fontSize: 14, lineHeight: 20, color: colors.textPrimary },

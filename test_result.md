@@ -101,3 +101,113 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
+
+user_problem_statement: |
+  Add a new Fluency Assessment feature (Phase 1) to ENGWISH AI. It tests spoken English fluency
+  across 4 skills (Listening 12 marks, Vocabulary 10, Grammar 6, Sentence Formation 8), grades
+  via GPT, and produces a 0-100 score mapped to a level (Native/A1/A2/B1/B2/C1/C2/D1/D2/D3).
+  Dashboard card shows current level + CTA. Pronunciation + Part B (3 AI calls) are Phase 2.
+
+backend:
+  - task: "Fluency assessment endpoints"
+    implemented: true
+    working: "NA"
+    file: "/app/backend/server.py"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: |
+          Added 5 endpoints under /api/fluency:
+          - POST /api/fluency/start                  → generates fresh GPT pack (6+5+3+4 questions)
+          - POST /api/fluency/{assessment_id}/complete → grades MCQs + free-text, computes weighted total
+          - GET  /api/fluency/result/{assessment_id} → returns full result + pack + answers
+          - GET  /api/fluency/current?guest_id=      → latest completed assessment summary (with trend)
+          - GET  /api/fluency/history?guest_id=      → list of past assessments
+          Reuses /api/say for listening clip TTS. Smoke-tested via curl — start works, completion
+          grading returned balanced scores (67/100=B2 for realistic answers, 44/100=C2 for random).
+
+frontend:
+  - task: "Fluency Assessment intro / start screen"
+    implemented: true
+    working: "NA"
+    file: "/app/frontend/app/fluency/index.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+
+  - task: "Fluency Assessment runner (Part A)"
+    implemented: true
+    working: "NA"
+    file: "/app/frontend/app/fluency/assessment.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: |
+          Single-screen runner walks user through 4 sections (Listening with audio playback up to
+          3 plays, Vocab MCQ, Grammar MCQ, Sentence Formation). Progress bar, Back/Next nav, Quit
+          confirmation. Submits answers on final Next → routes to result screen.
+
+  - task: "Fluency Result screen"
+    implemented: true
+    working: "NA"
+    file: "/app/frontend/app/fluency/result/[id].tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+
+  - task: "Fluency History screen"
+    implemented: true
+    working: "NA"
+    file: "/app/frontend/app/fluency/history.tsx"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: true
+
+  - task: "Dashboard Fluency card"
+    implemented: true
+    working: "NA"
+    file: "/app/frontend/app/index.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - working: "NA"
+        agent: "main"
+        comment: "Renders empty-state CTA when no assessment yet; renders big score + level badge + trend after first attempt."
+
+metadata:
+  created_by: "main_agent"
+  version: "1.0"
+  test_sequence: 1
+  run_ui: false
+
+test_plan:
+  current_focus:
+    - "Fluency assessment endpoints"
+    - "Fluency Assessment intro / start screen"
+    - "Fluency Assessment runner (Part A)"
+    - "Fluency Result screen"
+    - "Dashboard Fluency card"
+  stuck_tasks: []
+  test_all: false
+  test_priority: "high_first"
+
+agent_communication:
+  - agent: "main"
+    message: |
+      Phase 1 of Fluency Assessment is complete. 4 skills graded, Phase 2 (Pronunciation +
+      3 AI voice calls) is intentionally deferred. Backend endpoints smoke-tested via curl.
+      Frontend screens visually verified via screenshots. Please run full E2E:
+        1. Open /fluency from dashboard card → Start Assessment.
+        2. Complete one full assessment: play a listening clip, type answers, choose MCQs,
+           write a sentence. Verify all 18 questions display + Next/Back work.
+        3. Submit and verify Result screen shows score, level, skill bars, strengths.
+        4. Navigate to /fluency/history → verify the new entry appears.
+        5. Go back to dashboard → verify the Fluency card now shows score + level badge.
+      Guest-id auth (no login). EMERGENT_LLM_KEY used for all GPT calls.

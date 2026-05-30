@@ -14,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { api, getGuestId } from "@/src/api";
 import { categoryColors, colors, radii, spacing } from "@/src/theme";
+import { levelForScore } from "@/src/utils/fluencyLevels";
 
 interface Stats {
   total_sessions: number;
@@ -37,17 +38,20 @@ export default function Dashboard() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [scenarioCounts, setScenarioCounts] = useState<Record<string, number>>({});
+  const [fluency, setFluency] = useState<any>(null);
 
   const load = useCallback(async () => {
     try {
       const guestId = await getGuestId();
-      const [s, cats, all] = await Promise.all([
+      const [s, cats, all, fl] = await Promise.all([
         api.stats(guestId),
         api.listCategories(),
         api.listScenarios(),
+        api.fluencyCurrent(guestId).catch(() => null),
       ]);
       setStats(s);
       setCategories(cats.categories);
+      setFluency(fl);
       const counts: Record<string, number> = {};
       all.scenarios.forEach((sc: any) => {
         counts[sc.category] = (counts[sc.category] || 0) + 1;
@@ -122,6 +126,71 @@ export default function Dashboard() {
             <Feather name="play-circle" size={32} color={colors.primaryFg} />
           </TouchableOpacity>
         )}
+
+        {/* Fluency Assessment card */}
+        <TouchableOpacity
+          style={styles.fluencyCard}
+          onPress={() => router.push("/fluency")}
+          testID="fluency-card"
+          activeOpacity={0.85}
+        >
+          <View style={styles.fluencyLeft}>
+            <Text style={styles.fluencyOverline}>FLUENCY ASSESSMENT</Text>
+            {fluency?.has_assessment ? (
+              <>
+                <View style={{ flexDirection: "row", alignItems: "baseline", gap: 10 }}>
+                  <Text style={styles.fluencyScore}>{fluency.total_score}</Text>
+                  <View style={styles.fluencyBadge}>
+                    <Text style={styles.fluencyBadgeText}>
+                      {fluency.level?.code || levelForScore(fluency.total_score).code}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.fluencyMeta}>
+                  {fluency.level?.label || levelForScore(fluency.total_score).label}
+                </Text>
+                {fluency.completed_at && (
+                  <Text style={styles.fluencyDate}>
+                    Last: {new Date(fluency.completed_at).toLocaleDateString()}
+                    {typeof fluency.trend === "number" && (
+                      <Text
+                        style={{
+                          color:
+                            fluency.trend > 0
+                              ? colors.success
+                              : fluency.trend < 0
+                                ? colors.danger
+                                : colors.textSecondary,
+                          fontWeight: "700",
+                        }}
+                      >
+                        {"   "}
+                        {fluency.trend > 0 ? "↑" : fluency.trend < 0 ? "↓" : "→"}
+                        {fluency.trend !== 0 ? ` ${Math.abs(fluency.trend)}` : ""}
+                      </Text>
+                    )}
+                  </Text>
+                )}
+              </>
+            ) : (
+              <>
+                <Text style={styles.fluencyTitleEmpty}>Get Your Fluency Score</Text>
+                <Text style={styles.fluencyMeta}>
+                  A scientific 5-skill test built for working professionals.
+                </Text>
+              </>
+            )}
+            <View style={styles.fluencyCta}>
+              <Feather name={fluency?.has_assessment ? "refresh-cw" : "play-circle"} size={14} color={colors.accent} />
+              <Text style={styles.fluencyCtaText}>
+                {fluency?.has_assessment ? "Take Again" : "Take Assessment"}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.fluencyIconWrap}>
+            <Feather name="award" size={24} color={colors.accent} />
+          </View>
+        </TouchableOpacity>
 
         {/* Stats grid */}
         <View style={styles.statsGrid}>
@@ -336,4 +405,37 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   emptyText: { color: colors.textSecondary, fontSize: 13, textAlign: "center" },
+  fluencyCard: {
+    flexDirection: "row",
+    backgroundColor: colors.accentSubtle,
+    borderRadius: radii.card,
+    padding: spacing.lg,
+    marginBottom: spacing.lg,
+    alignItems: "stretch",
+  },
+  fluencyLeft: { flex: 1, gap: 4 },
+  fluencyOverline: { fontSize: 10, fontWeight: "800", color: colors.accent, letterSpacing: 1.5 },
+  fluencyScore: { fontSize: 36, fontWeight: "800", color: colors.primary, lineHeight: 40 },
+  fluencyBadge: {
+    backgroundColor: colors.primary, paddingHorizontal: 10, paddingVertical: 4,
+    borderRadius: 999,
+  },
+  fluencyBadgeText: { color: colors.primaryFg, fontSize: 12, fontWeight: "800", letterSpacing: 1 },
+  fluencyTitleEmpty: { fontSize: 18, fontWeight: "700", color: colors.primary, marginTop: 2 },
+  fluencyMeta: { fontSize: 13, color: colors.textSecondary, fontWeight: "500" },
+  fluencyDate: { fontSize: 11, color: colors.textSecondary, marginTop: 2 },
+  fluencyCta: {
+    flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10,
+    alignSelf: "flex-start",
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999,
+    borderWidth: 1, borderColor: colors.accent,
+  },
+  fluencyCtaText: { color: colors.accent, fontWeight: "800", fontSize: 12, letterSpacing: 0.3 },
+  fluencyIconWrap: {
+    width: 56, height: 56, borderRadius: 999,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center", justifyContent: "center",
+    alignSelf: "flex-start",
+  },
 });

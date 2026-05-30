@@ -54,6 +54,7 @@ db = client[DB_NAME]
 scenarios_col = db.scenarios
 sessions_col = db.sessions
 reports_col = db.reports
+fluency_col = db.fluency_assessments
 
 # ---------------------------------------------------------------------------
 # App
@@ -491,8 +492,8 @@ async def define_word(w: str):
         system_message="You are a friendly mini-dictionary. Output ONLY valid JSON, no markdown.",
     ).with_model(CHAT_MODEL_PROVIDER, "gpt-4o-mini")
     raw = await chat.send_message(UserMessage(text=(
-        f"Give a SHORT plain-English meaning and 4 common synonyms for the word \"{word}\".\n"
-        "Return JSON of shape: {\"meaning\": \"<1-line>\", \"synonyms\": [\"a\",\"b\",\"c\",\"d\"], \"example\": \"<1 short example sentence>\"}"
+        f"Give a SHORT plain-English meaning, the IPA phonetic spelling, 4 common synonyms, and a 1-sentence example for the word \"{word}\".\n"
+        "Return JSON of shape: {\"meaning\": \"<1-line>\", \"phonetic\": \"<IPA in slashes e.g. /dɪˈlɪv.ər.i/>\", \"synonyms\": [\"a\",\"b\",\"c\",\"d\"], \"example\": \"<1 short example sentence>\"}"
     )))
     cleaned = re.sub(r"^```(?:json)?\s*", "", raw.strip())
     cleaned = re.sub(r"\s*```$", "", cleaned)
@@ -780,6 +781,445 @@ async def stats(guest_id: str):
         "recent_reports": recent,
         "continue_practice": continue_practice,
     }
+
+
+# ---------------------------------------------------------------------------
+# Fluency Assessment
+# ---------------------------------------------------------------------------
+FLUENCY_LEVELS = [
+    (95, "Native", "Highly Educated Native Speaker"),
+    (90, "A1", "Almost Native"),
+    (80, "A2", "Advanced Fluent"),
+    (70, "B1", "Upper Intermediate"),
+    (60, "B2", "Intermediate"),
+    (50, "C1", "Lower Intermediate"),
+    (40, "C2", "Elementary"),
+    (30, "D1", "Beginner"),
+    (20, "D2", "Basic User"),
+    (0,  "D3", "Very Limited"),
+]
+
+
+def _level_for_score(score: int) -> Dict[str, str]:
+    for cutoff, code, label in FLUENCY_LEVELS:
+        if score >= cutoff:
+            return {"code": code, "label": label, "cutoff": cutoff}
+    return {"code": "D3", "label": "Very Limited", "cutoff": 0}
+
+
+# Skill weightings (per spec)
+SKILL_WEIGHTS = {
+    "listening": 30,
+    "vocabulary": 25,
+    "sentence_formation": 20,
+    "grammar": 15,
+    "pronunciation": 10,
+}
+
+
+# Phase 1: pronunciation + part B not yet implemented — we'll skip pronunciation in scoring
+# and renormalise the remaining weights so the final score still maps to /100.
+
+class FluencyStartIn(BaseModel):
+    guest_id: str
+
+
+class FluencyCompleteIn(BaseModel):
+    guest_id: str
+    answers: Dict[str, Any]  # {listening: ["..."], vocabulary: [0,2,...], grammar:[...], sentence_formation:["..."]}
+
+
+async def _generate_assessment_pack() -> Dict[str, Any]:
+    """Use GPT to create one fresh assessment question pack."""
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"fluency-pack-{uuid.uuid4()}",
+        system_message=(
+            "You are an English fluency assessment designer for working professionals "
+            "(BPO / customer-support / corporate context). You write fair, realistic "
+            "questions in a NEUTRAL international English. Output ONLY valid JSON. "
+            "No markdown fences, no commentary."
+        ),
+    ).with_model(CHAT_MODEL_PROVIDER, CHAT_MODEL_NAME)
+
+    instruction = """
+Generate ONE fresh English-fluency assessment pack for a working adult (customer-support / corporate context).
+Use a NEUTRAL international English style. Avoid heavy slang, idioms, or academic vocabulary.
+Difficulty MUST gradually increase within each section (easy → harder).
+
+Return JSON matching EXACTLY this schema:
+
+{
+  "listening": [
+    {
+      "audio_text": "<a short 1-3 sentence workplace or daily-life clip the user will HEAR; written naturally as someone would speak it on the phone>",
+      "question": "<short comprehension question about the clip>",
+      "model_answer": "<ideal short answer (1 sentence)>",
+      "key_points": ["<keyword/phrase>", "<keyword/phrase>"]
+    }
+    // EXACTLY 6 items, increasing difficulty
+  ],
+  "vocabulary": [
+    {
+      "stem": "<a sentence using a corporate/customer-service word with a blank or a 'what does X mean' style question>",
+      "options": ["<a>", "<b>", "<c>", "<d>"],
+      "correct_index": 0,
+      "explanation": "<one-line why>"
+    }
+    // EXACTLY 5 items. Use words like: escalate, resolution, follow-up, compliance,
+    // feedback, deadline, schedule, courteous, prioritise, draft, attend to, on hold, etc.
+  ],
+  "grammar": [
+    {
+      "stem": "<short MCQ testing PRACTICAL spoken grammar (tense / SVA / question form / helping verb)>",
+      "options": ["<a>", "<b>", "<c>", "<d>"],
+      "correct_index": 0,
+      "explanation": "<one-line why>"
+    }
+    // EXACTLY 3 items
+  ],
+  "sentence_formation": [
+    {
+      "prompt": "<situation the user must respond to in 1 full sentence — e.g. 'Tell a customer politely that their order will be delayed by 2 days.'>",
+      "must_include": ["<grammar element they should use, e.g. 'future tense'>", "<key noun/idea>"],
+      "model_answer": "<an ideal example sentence>"
+    }
+    // EXACTLY 4 items, free text
+  ]
+}
+
+Rules:
+- Make audio_text sound like spoken English (contractions allowed, conversational).
+- Make MCQ options plausible — don't make wrong options obviously silly.
+- IMPORTANT: For vocabulary AND grammar MCQs, VARY the position of the correct answer across questions
+  (don't always put the correct option at index 0). Spread correct_index across 0, 1, 2, 3.
+- Sentence-formation prompts should reflect real call-centre / office scenarios.
+- Output JSON ONLY.
+"""
+    raw = await chat.send_message(UserMessage(text=instruction))
+    cleaned = raw.strip()
+    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    data = json.loads(cleaned)
+
+    # Light schema validation
+    assert isinstance(data.get("listening"), list) and len(data["listening"]) == 6, "listening must be 6"
+    assert isinstance(data.get("vocabulary"), list) and len(data["vocabulary"]) == 5, "vocabulary must be 5"
+    assert isinstance(data.get("grammar"), list) and len(data["grammar"]) == 3, "grammar must be 3"
+    assert isinstance(data.get("sentence_formation"), list) and len(data["sentence_formation"]) == 4, "sentence_formation must be 4"
+    return data
+
+
+async def _grade_free_text_answers(pack: Dict[str, Any], answers: Dict[str, Any]) -> Dict[str, List[int]]:
+    """Batch-grade listening + sentence_formation answers via a single GPT call.
+    Returns {listening: [0..2 per item], sentence_formation: [0..2 per item]}.
+    Each item is scored 0 (no/incorrect), 1 (partial), or 2 (good).
+    """
+    listening_items = []
+    for i, q in enumerate(pack["listening"]):
+        listening_items.append({
+            "i": i,
+            "clip": q["audio_text"],
+            "question": q["question"],
+            "ideal": q["model_answer"],
+            "key_points": q.get("key_points", []),
+            "user_answer": (answers.get("listening", []) + [""] * 6)[i],
+        })
+    sentence_items = []
+    for i, q in enumerate(pack["sentence_formation"]):
+        sentence_items.append({
+            "i": i,
+            "prompt": q["prompt"],
+            "ideal": q["model_answer"],
+            "must_include": q.get("must_include", []),
+            "user_answer": (answers.get("sentence_formation", []) + [""] * 4)[i],
+        })
+
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"fluency-grade-{uuid.uuid4()}",
+        system_message=(
+            "You are a FAIR, BALANCED English-fluency grader for adult learners "
+            "(BPO / customer-support / corporate). You are neither lenient nor harsh.\n"
+            "Score each answer on a strict 0-2 scale:\n"
+            "  2 = good — the answer correctly addresses the question OR the sentence is grammatical and natural. "
+            "Minor spelling/typo or stylistic differences MUST NOT cost a point.\n"
+            "  1 = partial — captures the main idea but is incomplete, awkward, or has 1-2 grammar issues.\n"
+            "  0 = wrong/empty — the answer is missing, off-topic, or has multiple serious errors.\n"
+            "Be encouraging. Do NOT penalise informal phrasing or regional accent. "
+            "Output ONLY valid JSON. No markdown fences."
+        ),
+    ).with_model(CHAT_MODEL_PROVIDER, CHAT_MODEL_NAME)
+
+    prompt = json.dumps({
+        "listening": listening_items,
+        "sentence_formation": sentence_items,
+        "instructions": (
+            "LISTENING grading: Check if the user's answer captures the KEY meaning of the clip. "
+            "Award 2 if the user clearly understood, even if worded differently from the ideal. "
+            "Award 1 if they got the gist but missed a detail. Award 0 only if clearly wrong or empty.\n\n"
+            "SENTENCE_FORMATION grading: Check grammar, naturalness, and whether the sentence accomplishes the prompt. "
+            "Award 2 if it's a usable, natural English sentence (even if it doesn't word-for-word match must_include — "
+            "as long as the meaning is conveyed). Award 1 if grammar is OK but slightly awkward. "
+            "Award 0 for empty or clearly broken.\n\n"
+            "Return JSON: {\"listening\":[{\"i\":0,\"score\":0|1|2,\"note\":\"short\"},...], "
+            "\"sentence_formation\":[{\"i\":0,\"score\":0|1|2,\"note\":\"short\"},...]}"
+        ),
+    })
+    raw = await chat.send_message(UserMessage(text=prompt))
+    cleaned = re.sub(r"^```(?:json)?\s*", "", raw.strip())
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        graded = json.loads(cleaned)
+    except Exception:
+        logger.warning("Fluency grade parse failed: %s", raw[:400])
+        graded = {"listening": [], "sentence_formation": []}
+
+    def _to_scores(arr: List[Dict[str, Any]], n: int) -> List[int]:
+        out = [0] * n
+        notes = [""] * n
+        for entry in arr:
+            try:
+                i = int(entry["i"])
+                if 0 <= i < n:
+                    out[i] = max(0, min(2, int(entry["score"])))
+                    notes[i] = str(entry.get("note", ""))[:160]
+            except Exception:
+                continue
+        return out, notes
+
+    listen_scores, listen_notes = _to_scores(graded.get("listening", []), 6)
+    sent_scores, sent_notes = _to_scores(graded.get("sentence_formation", []), 4)
+    return {
+        "listening": listen_scores,
+        "listening_notes": listen_notes,
+        "sentence_formation": sent_scores,
+        "sentence_formation_notes": sent_notes,
+    }
+
+
+def _grade_mcq(pack_items: List[Dict[str, Any]], user_answers: List[Any]) -> List[int]:
+    """Score MCQ items: 2 if correct, 0 otherwise."""
+    out = []
+    for i, q in enumerate(pack_items):
+        try:
+            ua = user_answers[i] if i < len(user_answers) else -1
+            out.append(2 if int(ua) == int(q["correct_index"]) else 0)
+        except Exception:
+            out.append(0)
+    return out
+
+
+@api.post("/fluency/start")
+async def fluency_start(payload: FluencyStartIn):
+    """Generate a fresh assessment pack and create an assessment record."""
+    try:
+        pack = await _generate_assessment_pack()
+    except Exception as e:
+        logger.exception("Fluency pack generation failed")
+        raise HTTPException(500, f"Could not generate assessment: {e}")
+
+    assessment_id = "fa-" + uuid.uuid4().hex[:10]
+    doc = {
+        "id": assessment_id,
+        "guest_id": payload.guest_id,
+        "status": "in_progress",
+        "created_at": _now().isoformat(),
+        "completed_at": None,
+        "pack": pack,
+        "answers": None,
+        "result": None,
+    }
+    await fluency_col.insert_one(doc)
+
+    # Strip answers from the pack returned to client (mcq correct_index, model_answer, key_points)
+    safe_pack = {
+        "listening": [
+            {"index": i, "audio_text": q["audio_text"], "question": q["question"]}
+            for i, q in enumerate(pack["listening"])
+        ],
+        "vocabulary": [
+            {"index": i, "stem": q["stem"], "options": q["options"]}
+            for i, q in enumerate(pack["vocabulary"])
+        ],
+        "grammar": [
+            {"index": i, "stem": q["stem"], "options": q["options"]}
+            for i, q in enumerate(pack["grammar"])
+        ],
+        "sentence_formation": [
+            {"index": i, "prompt": q["prompt"], "must_include": q.get("must_include", [])}
+            for i, q in enumerate(pack["sentence_formation"])
+        ],
+    }
+    return {"assessment_id": assessment_id, "pack": safe_pack}
+
+
+@api.post("/fluency/{assessment_id}/complete")
+async def fluency_complete(assessment_id: str, payload: FluencyCompleteIn):
+    """Submit answers, grade, persist, return full result."""
+    doc = await fluency_col.find_one({"id": assessment_id, "guest_id": payload.guest_id})
+    if not doc:
+        raise HTTPException(404, "Assessment not found")
+    if doc.get("status") == "completed":
+        return doc.get("result", {})
+
+    pack = doc["pack"]
+    answers = payload.answers or {}
+
+    # Grade MCQs synchronously
+    vocab_scores = _grade_mcq(pack["vocabulary"], answers.get("vocabulary", []))
+    grammar_scores = _grade_mcq(pack["grammar"], answers.get("grammar", []))
+
+    # Grade free-text via GPT
+    try:
+        free_text = await _grade_free_text_answers(pack, answers)
+    except Exception:
+        logger.exception("Free-text grading failed")
+        free_text = {
+            "listening": [1] * 6,
+            "sentence_formation": [1] * 4,
+            "listening_notes": [""] * 6,
+            "sentence_formation_notes": [""] * 4,
+        }
+
+    listen_raw = sum(free_text["listening"])      # /12
+    vocab_raw = sum(vocab_scores)                  # /10
+    grammar_raw = sum(grammar_scores)              # /6
+    sent_raw = sum(free_text["sentence_formation"])  # /8
+
+    listening_pct = round((listen_raw / 12) * 100)
+    vocabulary_pct = round((vocab_raw / 10) * 100)
+    grammar_pct = round((grammar_raw / 6) * 100)
+    sentence_pct = round((sent_raw / 8) * 100)
+
+    # Phase 1 weighted score: pronunciation skipped → renormalise weights over the other 4.
+    used_weight = SKILL_WEIGHTS["listening"] + SKILL_WEIGHTS["vocabulary"] + SKILL_WEIGHTS["sentence_formation"] + SKILL_WEIGHTS["grammar"]
+    weighted = (
+        listening_pct * SKILL_WEIGHTS["listening"]
+        + vocabulary_pct * SKILL_WEIGHTS["vocabulary"]
+        + sentence_pct * SKILL_WEIGHTS["sentence_formation"]
+        + grammar_pct * SKILL_WEIGHTS["grammar"]
+    )
+    total_score = round(weighted / used_weight)
+    total_score = max(0, min(100, total_score))
+    level = _level_for_score(total_score)
+
+    # Strengths & improvements
+    skill_pairs = [
+        ("Listening & Comprehension", listening_pct),
+        ("Vocabulary", vocabulary_pct),
+        ("Sentence Formation", sentence_pct),
+        ("Grammar", grammar_pct),
+    ]
+    skill_pairs_sorted = sorted(skill_pairs, key=lambda x: x[1], reverse=True)
+    strengths = [s[0] for s in skill_pairs_sorted[:2] if s[1] >= 60]
+    improvements = [s[0] for s in skill_pairs_sorted[-2:] if s[1] < 70]
+
+    result = {
+        "assessment_id": assessment_id,
+        "total_score": total_score,
+        "level": level,
+        "skill_scores": {
+            "listening": listening_pct,
+            "vocabulary": vocabulary_pct,
+            "sentence_formation": sentence_pct,
+            "grammar": grammar_pct,
+            "pronunciation": None,  # Phase 2
+        },
+        "raw_scores": {
+            "listening": {"got": listen_raw, "max": 12, "per_item": free_text["listening"]},
+            "vocabulary": {"got": vocab_raw, "max": 10, "per_item": vocab_scores},
+            "grammar": {"got": grammar_raw, "max": 6, "per_item": grammar_scores},
+            "sentence_formation": {"got": sent_raw, "max": 8, "per_item": free_text["sentence_formation"]},
+        },
+        "feedback_notes": {
+            "listening": free_text.get("listening_notes", []),
+            "sentence_formation": free_text.get("sentence_formation_notes", []),
+        },
+        "strengths": strengths,
+        "improvements": improvements,
+        "phase": 1,
+        "phase_note": "Quick Fluency Check (Part A). Part B voice calls & pronunciation are coming soon.",
+        "completed_at": _now().isoformat(),
+    }
+
+    await fluency_col.update_one(
+        {"id": assessment_id},
+        {"$set": {
+            "status": "completed",
+            "completed_at": result["completed_at"],
+            "answers": answers,
+            "result": result,
+        }},
+    )
+    return result
+
+
+@api.get("/fluency/result/{assessment_id}")
+async def fluency_result(assessment_id: str):
+    doc = await fluency_col.find_one({"id": assessment_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Assessment not found")
+    return {
+        "id": doc["id"],
+        "status": doc.get("status"),
+        "created_at": doc.get("created_at"),
+        "completed_at": doc.get("completed_at"),
+        "result": doc.get("result"),
+        # For reviewing answers + showing the full pack alongside result
+        "pack": doc.get("pack"),
+        "answers": doc.get("answers"),
+    }
+
+
+@api.get("/fluency/current")
+async def fluency_current(guest_id: str):
+    """Return the latest COMPLETED assessment summary (for dashboard card)."""
+    doc = await fluency_col.find_one(
+        {"guest_id": guest_id, "status": "completed"},
+        {"_id": 0},
+        sort=[("completed_at", -1)],
+    )
+    if not doc:
+        return {"has_assessment": False}
+    r = doc.get("result", {}) or {}
+    # Compute trend vs previous one
+    prev = await fluency_col.find(
+        {"guest_id": guest_id, "status": "completed"},
+        {"_id": 0, "result": 1, "completed_at": 1},
+    ).sort("completed_at", -1).limit(2).to_list(2)
+    trend = None
+    if len(prev) >= 2:
+        last = (prev[0].get("result") or {}).get("total_score", 0)
+        prior = (prev[1].get("result") or {}).get("total_score", 0)
+        trend = last - prior
+    return {
+        "has_assessment": True,
+        "assessment_id": doc["id"],
+        "total_score": r.get("total_score"),
+        "level": r.get("level"),
+        "completed_at": doc.get("completed_at"),
+        "trend": trend,
+    }
+
+
+@api.get("/fluency/history")
+async def fluency_history(guest_id: str):
+    docs = await fluency_col.find(
+        {"guest_id": guest_id, "status": "completed"},
+        {"_id": 0, "id": 1, "completed_at": 1, "result": 1},
+    ).sort("completed_at", -1).to_list(50)
+    items = []
+    for d in docs:
+        r = d.get("result") or {}
+        items.append({
+            "id": d["id"],
+            "completed_at": d.get("completed_at"),
+            "total_score": r.get("total_score"),
+            "level": r.get("level"),
+            "skill_scores": r.get("skill_scores"),
+        })
+    return {"history": items}
 
 
 # ---------------- Admin ----------------

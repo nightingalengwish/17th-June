@@ -85,6 +85,30 @@ export const api = {
   getReport: (reportId: string) => request<any>(`/reports/${reportId}`),
   defineWord: (w: string) => request<any>(`/word?w=${encodeURIComponent(w)}`),
   sayWord: (text: string) => request<{ audio_b64: string }>(`/say?text=${encodeURIComponent(text)}`),
+  // Fluency Assessment
+  fluencyStart: (guestId: string) =>
+    request<{
+      assessment_id: string;
+      pack: {
+        listening: { index: number; audio_text: string; question: string }[];
+        vocabulary: { index: number; stem: string; options: string[] }[];
+        grammar: { index: number; stem: string; options: string[] }[];
+        sentence_formation: { index: number; prompt: string; must_include: string[] }[];
+      };
+    }>("/fluency/start", {
+      method: "POST",
+      body: JSON.stringify({ guest_id: guestId }),
+    }),
+  fluencyComplete: (assessmentId: string, guestId: string, answers: any) =>
+    request<any>(`/fluency/${assessmentId}/complete`, {
+      method: "POST",
+      body: JSON.stringify({ guest_id: guestId, answers }),
+    }),
+  fluencyResult: (assessmentId: string) => request<any>(`/fluency/result/${assessmentId}`),
+  fluencyCurrent: (guestId: string) =>
+    request<any>(`/fluency/current?guest_id=${encodeURIComponent(guestId)}`),
+  fluencyHistory: (guestId: string) =>
+    request<{ history: any[] }>(`/fluency/history?guest_id=${encodeURIComponent(guestId)}`),
   // Admin
   adminLogin: (pin: string) =>
     request<{ ok: boolean }>("/admin/login", {
