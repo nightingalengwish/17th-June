@@ -287,45 +287,49 @@ function InteractiveTranscript({ transcript, annotatedUserLines }: { transcript:
       tapTimerRef.current = setTimeout(() => {
         tapTimerRef.current = null;
         openWord(w);
-      }, 280);
+      }, 160);
     }
   }, [openWord, speakWord]);
+
+  // Render any line as a series of tappable words. `segments` controls red/yellow highlights.
+  const renderTappableLine = (segments: Seg[], textStyle: any) => (
+    <Text style={textStyle}>
+      {segments.map((seg, si) => {
+        const isErr = seg.type === "red" || seg.type === "yellow";
+        const wrapStyle = isErr ? (seg.type === "red" ? styles.segRed : styles.segYellow) : undefined;
+        const parts = seg.text.split(/(\s+)/);
+        return (
+          <Text
+            key={si}
+            style={wrapStyle}
+            onPress={isErr && seg.suggestion ? () => setSuggestionToast({ type: seg.type as any, original: seg.text, suggestion: seg.suggestion! }) : undefined}
+          >
+            {parts.map((part, wi) => {
+              if (!/[A-Za-z]/.test(part)) return <Text key={wi}>{part}</Text>;
+              return (
+                <Text
+                  key={wi}
+                  onPress={(e: any) => { e?.stopPropagation?.(); handleWordTap(part); }}
+                  style={styles.tapWord}
+                >
+                  {part}
+                </Text>
+              );
+            })}
+          </Text>
+        );
+      })}
+    </Text>
+  );
 
   let userIdx = 0;
   const renderUserLine = (line: string) => {
     const annotated = annotatedUserLines[userIdx];
     userIdx += 1;
     const segments: Seg[] = annotated?.segments?.length ? annotated.segments : [{ text: line, type: null }];
-    return (
-      <Text style={styles.userLineText}>
-        {segments.map((seg, si) => {
-          const isErr = seg.type === "red" || seg.type === "yellow";
-          const wrapStyle = isErr ? (seg.type === "red" ? styles.segRed : styles.segYellow) : undefined;
-          const parts = seg.text.split(/(\s+)/);
-          return (
-            <Text
-              key={si}
-              style={wrapStyle}
-              onPress={isErr && seg.suggestion ? () => setSuggestionToast({ type: seg.type as any, original: seg.text, suggestion: seg.suggestion! }) : undefined}
-            >
-              {parts.map((part, wi) => {
-                if (!/[A-Za-z]/.test(part)) return <Text key={wi}>{part}</Text>;
-                return (
-                  <Text
-                    key={wi}
-                    onPress={(e: any) => { e?.stopPropagation?.(); handleWordTap(part); }}
-                    style={styles.tapWord}
-                  >
-                    {part}
-                  </Text>
-                );
-              })}
-            </Text>
-          );
-        })}
-      </Text>
-    );
+    return renderTappableLine(segments, styles.userLineText);
   };
+  const renderAiLine = (line: string) => renderTappableLine([{ text: line, type: null }], styles.aiLineText);
 
   return (
     <View style={styles.itBox} testID="interactive-transcript">
@@ -334,7 +338,7 @@ function InteractiveTranscript({ transcript, annotatedUserLines }: { transcript:
           <Text style={[styles.itRole, m.role === "user" && styles.itRoleUser]}>
             {m.role === "user" ? "YOU" : "CUSTOMER"}
           </Text>
-          {m.role === "user" ? renderUserLine(m.content) : <Text style={styles.aiLineText}>{m.content}</Text>}
+          {m.role === "user" ? renderUserLine(m.content) : renderAiLine(m.content)}
         </View>
       ))}
 
