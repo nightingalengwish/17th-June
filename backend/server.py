@@ -233,6 +233,9 @@ def _generate_playbook(scenario: Dict[str, Any], role_choice: str) -> List[Dict[
         {"step": "6. Check if the customer is fully satisfied", "example": "Does that work for you, or is there anything else I can help with?"},
         {"step": "7. Wrap up professionally", "example": f"Thank you for choosing {company}, {first_name}. Have a wonderful day!"},
     ]
+
+
+def _system_prompt_for(scenario: Dict[str, Any], role_choice: str = "agent") -> str:
     """Build a system prompt depending on who the user plays."""
     company = scenario.get("company") or "an unnamed company"
     customer_info_block = "\n".join(
