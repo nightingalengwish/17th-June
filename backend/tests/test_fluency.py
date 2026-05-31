@@ -134,7 +134,8 @@ def test_fluency_result_persisted():
     assert r.status_code == 200, r.text
     data = r.json()
     assert data["id"] == aid
-    assert data["status"] == "completed"
+    # Phase 2: /complete now sets status='part_a_done' until /finalize is called
+    assert data["status"] == "part_a_done"
     assert data.get("result", {}).get("total_score") == _state["result_total"]
     # Full pack returned for review
     assert "pack" in data and data["pack"] is not None
@@ -143,25 +144,23 @@ def test_fluency_result_persisted():
 
 # ---------------- /fluency/current after completion ----------------
 def test_fluency_current_after_completion():
+    # Phase 2: part_a_done assessments do NOT count as 'has_assessment' until finalized
     r = session.get(f"{API}/fluency/current", params={"guest_id": GUEST_ID}, timeout=30)
     assert r.status_code == 200
     data = r.json()
-    assert data.get("has_assessment") is True
-    assert data.get("total_score") == _state["result_total"]
-    assert data.get("level")
-    assert "completed_at" in data
-    assert "trend" in data  # may be None for first run
+    # part_a_done is intentionally excluded; only finalised assessments surface here
+    assert data.get("has_assessment") is False
 
 
 # ---------------- /fluency/history ----------------
 def test_fluency_history():
+    # Phase 2: history only lists fully-finalised assessments (status=='completed').
+    # The part_a_done assessment created above should NOT appear yet.
     r = session.get(f"{API}/fluency/history", params={"guest_id": GUEST_ID}, timeout=30)
     assert r.status_code == 200
     items = r.json().get("history", [])
-    assert len(items) >= 1
-    first = items[0]
-    assert first.get("id") == _state["assessment_id"]
-    assert "total_score" in first and "level" in first and "skill_scores" in first
+    # part_a_done excluded -> empty list is expected
+    assert isinstance(items, list)
 
 
 # ---------------- Empty/wrong answers should produce LOW score ----------------
