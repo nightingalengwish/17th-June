@@ -34,7 +34,7 @@ import { colors, radii, spacing } from "@/src/theme";
 type Section = "listening" | "vocabulary" | "grammar" | "sentence_formation" | "pronunciation";
 
 interface Pack {
-  listening: { index: number; audio_text: string; question: string }[];
+  listening: { index: number; audio_text: string; question: string; type?: "dictation" | "comprehension" }[];
   vocabulary: { index: number; stem: string; options: string[] }[];
   grammar: { index: number; stem: string; options: string[] }[];
   sentence_formation: { index: number; prompt: string; must_include: string[] }[];
@@ -395,7 +395,27 @@ export default function FluencyAssessment() {
           {/* ---- LISTENING ---- */}
           {section === "listening" && (
             <View>
-              <Text style={styles.qPrompt}>Listen and answer in your own words.</Text>
+              {currentItem?.type === "dictation" ? (
+                <>
+                  <View style={styles.listeningTypeBadge}>
+                    <Feather name="edit-2" size={11} color={colors.accent} />
+                    <Text style={styles.listeningTypeBadgeText}>DICTATION</Text>
+                  </View>
+                  <Text style={styles.qPrompt}>
+                    Listen carefully and write what the speaker says, <Text style={{ fontWeight: "800" }}>word for word</Text>.
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <View style={[styles.listeningTypeBadge, { backgroundColor: "#EDE9FE" }]}>
+                    <Feather name="message-circle" size={11} color="#7C3AED" />
+                    <Text style={[styles.listeningTypeBadgeText, { color: "#7C3AED" }]}>COMPREHENSION</Text>
+                  </View>
+                  <Text style={styles.qPrompt}>
+                    Listen and write <Text style={{ fontWeight: "800" }}>what the speaker is trying to say</Text> in your own words.
+                  </Text>
+                </>
+              )}
               <TouchableOpacity
                 style={[styles.playBtn, (playsLeft <= 0 || loadingAudio) && { opacity: 0.6 }]}
                 onPress={playListeningClip}
@@ -412,10 +432,16 @@ export default function FluencyAssessment() {
                 )}
               </TouchableOpacity>
               <Text style={styles.helperHint}>You can replay the clip up to 3 times.</Text>
-              <Text style={styles.qLabel}>{currentItem.question}</Text>
+              {currentItem?.type === "comprehension" && (
+                <Text style={styles.qLabel}>{currentItem.question}</Text>
+              )}
               <TextInput
                 style={styles.textArea}
-                placeholder="Type your answer here…"
+                placeholder={
+                  currentItem?.type === "dictation"
+                    ? "Type exactly what you heard…"
+                    : "Explain what the speaker means…"
+                }
                 placeholderTextColor={colors.textTertiary}
                 multiline
                 numberOfLines={4}
@@ -649,6 +675,14 @@ const styles = StyleSheet.create({
   sectionChipText: { fontSize: 10, fontWeight: "800", color: colors.accent, letterSpacing: 1 },
 
   qPrompt: { fontSize: 13, color: colors.textSecondary, marginBottom: spacing.md },
+  listeningTypeBadge: {
+    flexDirection: "row", alignItems: "center", gap: 5,
+    backgroundColor: colors.accentSubtle,
+    paddingHorizontal: 10, paddingVertical: 4,
+    borderRadius: 999, alignSelf: "flex-start",
+    marginBottom: spacing.sm,
+  },
+  listeningTypeBadgeText: { fontSize: 10, fontWeight: "800", color: colors.accent, letterSpacing: 1 },
   qLabel: { fontSize: 18, fontWeight: "600", color: colors.textPrimary, lineHeight: 26, marginTop: spacing.md },
   textArea: {
     backgroundColor: colors.surface, borderRadius: radii.input,

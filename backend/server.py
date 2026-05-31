@@ -835,65 +835,85 @@ async def _generate_assessment_pack() -> Dict[str, Any]:
         api_key=EMERGENT_LLM_KEY,
         session_id=f"fluency-pack-{uuid.uuid4()}",
         system_message=(
-            "You are an English fluency assessment designer for working professionals "
-            "(BPO / customer-support / corporate context). You write fair, realistic "
-            "questions in a NEUTRAL international English. Output ONLY valid JSON. "
-            "No markdown fences, no commentary."
+            "You are an English fluency assessment designer for the GENERAL public — "
+            "adults from ANY background (students, homemakers, professionals, retirees). "
+            "You write fair, realistic questions in a NEUTRAL international English. "
+            "Topics MUST be EVERYDAY / GENERAL — travel, family, food, shopping, weather, "
+            "hobbies, health, neighbours, holidays, transport, daily routines. "
+            "Strictly AVOID corporate / office / call-centre / BPO themes. "
+            "Output ONLY valid JSON. No markdown fences, no commentary."
         ),
     ).with_model(CHAT_MODEL_PROVIDER, CHAT_MODEL_NAME)
 
     instruction = """
-Generate ONE fresh English-fluency assessment pack for a working adult (customer-support / corporate context).
-Use a NEUTRAL international English style. Avoid heavy slang, idioms, or academic vocabulary.
+Generate ONE fresh English-fluency assessment pack for an adult learner from ANY background.
+Use a NEUTRAL international English style. Use EVERYDAY topics ONLY (travel, family, food, shopping,
+weather, hobbies, health, holidays, transport, neighbours, daily routines, school, friends).
+STRICTLY AVOID corporate / office / call-centre / BPO / customer-service / professional themes.
 Difficulty MUST gradually increase within each section (easy → harder).
 
 Return JSON matching EXACTLY this schema:
 
 {
   "listening": [
+    // FIRST 3 ITEMS = "dictation" — user must write the EXACT words heard.
+    // Keep audio_text SHORT (8–18 words), clear, no idioms, no ambiguous homophones.
     {
-      "audio_text": "<a short 1-3 sentence workplace or daily-life clip the user will HEAR; written naturally as someone would speak it on the phone>",
-      "question": "<short comprehension question about the clip>",
-      "model_answer": "<ideal short answer (1 sentence)>",
-      "key_points": ["<keyword/phrase>", "<keyword/phrase>"]
+      "type": "dictation",
+      "audio_text": "<a short, clear, EVERYDAY sentence the user will hear — they must transcribe it word-for-word>",
+      "question": "Write exactly what you hear, word for word.",
+      "model_answer": "<same as audio_text>",
+      "key_points": ["<3–5 key words from audio_text the answer must contain>"]
+    },
+    // EXACTLY 3 dictation items, increasing length (8 → 18 words)
+
+    // LAST 3 ITEMS = "comprehension" — user listens and writes WHAT THE SPEAKER MEANS / IS TRYING TO SAY.
+    {
+      "type": "comprehension",
+      "audio_text": "<a short 1–3 sentence everyday clip the user will hear>",
+      "question": "<short comprehension question, e.g. 'What is the speaker trying to say?' or 'What does the speaker want?'>",
+      "model_answer": "<ideal short answer in the user's own words (1 sentence)>",
+      "key_points": ["<keyword/idea>", "<keyword/idea>"]
     }
-    // EXACTLY 6 items, increasing difficulty
+    // EXACTLY 3 comprehension items, increasing difficulty
   ],
   "vocabulary": [
     {
-      "stem": "<a sentence using a corporate/customer-service word with a blank or a 'what does X mean' style question>",
+      "stem": "<a sentence using a GENERAL everyday word with a blank, or a 'what does X mean' style question>",
       "options": ["<a>", "<b>", "<c>", "<d>"],
       "correct_index": 0,
       "explanation": "<one-line why>"
     }
-    // EXACTLY 5 items. Use words like: escalate, resolution, follow-up, compliance,
-    // feedback, deadline, schedule, courteous, prioritise, draft, attend to, on hold, etc.
+    // EXACTLY 5 items. Use GENERAL EVERYDAY words like:
+    // borrow, lend, gather, recipe, journey, neighbour, urgent, polite, gentle, hurry,
+    // delay, repair, fortunate, gather, suggest, complain, recommend, decide, prefer, manage, etc.
+    // STRICTLY AVOID corporate words like escalate, compliance, follow-up, KPI, deadline, etc.
   ],
   "grammar": [
     {
-      "stem": "<short MCQ testing PRACTICAL spoken grammar (tense / SVA / question form / helping verb)>",
+      "stem": "<short MCQ testing PRACTICAL everyday spoken grammar (tense / SVA / question form / helping verb / preposition) — use general life examples (family, school, travel, food)>",
       "options": ["<a>", "<b>", "<c>", "<d>"],
       "correct_index": 0,
       "explanation": "<one-line why>"
     }
-    // EXACTLY 3 items
+    // EXACTLY 3 items, general everyday context
   ],
   "sentence_formation": [
     {
-      "prompt": "<situation the user must respond to in 1 full sentence — e.g. 'Tell a customer politely that their order will be delayed by 2 days.'>",
-      "must_include": ["<grammar element they should use, e.g. 'future tense'>", "<key noun/idea>"],
+      "prompt": "<an EVERYDAY situation the user must respond to in 1 full sentence — e.g. 'Politely ask a neighbour to lower their music.' or 'Tell your friend you can't come to dinner tonight.'>",
+      "must_include": ["<grammar element they should use, e.g. 'future tense'>", "<key idea>"],
       "model_answer": "<an ideal example sentence>"
     }
-    // EXACTLY 4 items, free text
+    // EXACTLY 4 items, free text, EVERYDAY scenarios only (family/friends/neighbours/travel/food/shopping)
   ]
 }
 
 Rules:
-- Make audio_text sound like spoken English (contractions allowed, conversational).
+- Make audio_text sound like SPOKEN English (contractions allowed, conversational, natural).
 - Make MCQ options plausible — don't make wrong options obviously silly.
 - IMPORTANT: For vocabulary AND grammar MCQs, VARY the position of the correct answer across questions
   (don't always put the correct option at index 0). Spread correct_index across 0, 1, 2, 3.
-- Sentence-formation prompts should reflect real call-centre / office scenarios.
+- NO corporate jargon ANYWHERE in this pack. Topics must feel like daily life, NOT office.
 - Output JSON ONLY.
 """
     raw = await chat.send_message(UserMessage(text=instruction))
@@ -907,6 +927,14 @@ Rules:
     assert isinstance(data.get("vocabulary"), list) and len(data["vocabulary"]) == 5, "vocabulary must be 5"
     assert isinstance(data.get("grammar"), list) and len(data["grammar"]) == 3, "grammar must be 3"
     assert isinstance(data.get("sentence_formation"), list) and len(data["sentence_formation"]) == 4, "sentence_formation must be 4"
+
+    # Normalise listening item types — first 3 dictation, last 3 comprehension (in case GPT mis-tagged)
+    for i, item in enumerate(data["listening"]):
+        item["type"] = "dictation" if i < 3 else "comprehension"
+        if item["type"] == "dictation":
+            # Dictation: model_answer MUST equal audio_text
+            item["model_answer"] = item.get("audio_text", "")
+            item["question"] = "Write exactly what you hear, word for word."
     return data
 
 
@@ -919,6 +947,7 @@ async def _grade_free_text_answers(pack: Dict[str, Any], answers: Dict[str, Any]
     for i, q in enumerate(pack["listening"]):
         listening_items.append({
             "i": i,
+            "type": q.get("type", "comprehension"),  # dictation or comprehension
             "clip": q["audio_text"],
             "question": q["question"],
             "ideal": q["model_answer"],
@@ -939,8 +968,8 @@ async def _grade_free_text_answers(pack: Dict[str, Any], answers: Dict[str, Any]
         api_key=EMERGENT_LLM_KEY,
         session_id=f"fluency-grade-{uuid.uuid4()}",
         system_message=(
-            "You are a FAIR, BALANCED English-fluency grader for adult learners "
-            "(BPO / customer-support / corporate). You are neither lenient nor harsh.\n"
+            "You are a FAIR, BALANCED English-fluency grader for adult learners from ANY background. "
+            "You are neither lenient nor harsh.\n"
             "Score each answer on a strict 0-2 scale:\n"
             "  2 = good — the answer correctly addresses the question OR the sentence is grammatical and natural. "
             "Minor spelling/typo or stylistic differences MUST NOT cost a point.\n"
@@ -955,9 +984,16 @@ async def _grade_free_text_answers(pack: Dict[str, Any], answers: Dict[str, Any]
         "listening": listening_items,
         "sentence_formation": sentence_items,
         "instructions": (
-            "LISTENING grading: Check if the user's answer captures the KEY meaning of the clip. "
-            "Award 2 if the user clearly understood, even if worded differently from the ideal. "
-            "Award 1 if they got the gist but missed a detail. Award 0 only if clearly wrong or empty.\n\n"
+            "LISTENING grading depends on the item's 'type':\n"
+            "  • If type == 'dictation' — the user MUST transcribe the clip word-for-word. Be STRICT:\n"
+            "      2 = ALL key content words are present in the same order. Minor punctuation, "
+            "         contractions ('don't' vs 'do not'), and obvious spelling slips are fine.\n"
+            "      1 = up to ~25% of content words missing or swapped (e.g. wrong tense, plural).\n"
+            "      0 = more than ~25% missing, completely different sentence, or empty.\n"
+            "      Do NOT reward paraphrasing — the task is to write EXACTLY what was heard.\n"
+            "  • If type == 'comprehension' — grade by MEANING. Award 2 if the user clearly understood "
+            "    even if worded differently. Award 1 if they got the gist but missed a detail. "
+            "    Award 0 only if clearly wrong or empty.\n\n"
             "SENTENCE_FORMATION grading: Check grammar, naturalness, and whether the sentence accomplishes the prompt. "
             "Award 2 if it's a usable, natural English sentence (even if it doesn't word-for-word match must_include — "
             "as long as the meaning is conveyed). Award 1 if grammar is OK but slightly awkward. "
@@ -1035,7 +1071,7 @@ async def fluency_start(payload: FluencyStartIn):
     # Strip answers from the pack returned to client (mcq correct_index, model_answer, key_points)
     safe_pack = {
         "listening": [
-            {"index": i, "audio_text": q["audio_text"], "question": q["question"]}
+            {"index": i, "audio_text": q["audio_text"], "question": q["question"], "type": q.get("type", "comprehension")}
             for i, q in enumerate(pack["listening"])
         ],
         "vocabulary": [
