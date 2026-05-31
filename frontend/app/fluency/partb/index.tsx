@@ -45,17 +45,28 @@ export default function PartBLobby() {
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [calls, setCalls] = useState<(CallState | null)[]>([null, null, null]);
   const [finalizing, setFinalizing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!id) return;
+    if (!id) {
+      setLoadError("No assessment selected. Please start a new assessment first.");
+      setLoading(false);
+      return;
+    }
     try {
+      setLoadError(null);
       const guestId = await getGuestId();
       const data = await api.fluencyPartbSetup(String(id), guestId);
       setScenarios(data.scenarios);
       setCalls(data.calls || [null, null, null]);
     } catch (e: any) {
       console.warn("Partb setup failed", e?.message);
-      Alert.alert("Error", "Could not load Part B. Please retry.");
+      const msg = String(e?.message || "");
+      if (msg.includes("404") || msg.toLowerCase().includes("not found")) {
+        setLoadError("This assessment was not found. It may have been cleared.");
+      } else {
+        setLoadError("Could not load Part B. Please try again.");
+      }
     } finally {
       setLoading(false);
     }
@@ -106,6 +117,33 @@ export default function PartBLobby() {
       <SafeAreaView style={styles.safe}>
         <View style={styles.loader}>
           <ActivityIndicator color={colors.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <SafeAreaView style={styles.safe} edges={["top"]}>
+        <View style={styles.headerRow}>
+          <TouchableOpacity style={styles.headerBtn} onPress={() => router.replace("/fluency")}>
+            <Feather name="x" size={20} color={colors.textPrimary} />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Part B · AI Voice Calls</Text>
+          <View style={{ width: 36 }} />
+        </View>
+        <View style={styles.errorState}>
+          <Feather name="alert-circle" size={28} color={colors.textTertiary} />
+          <Text style={styles.errorTitle}>Can't open Part B</Text>
+          <Text style={styles.errorSub}>{loadError}</Text>
+          <TouchableOpacity
+            style={styles.errorCta}
+            onPress={() => router.replace("/fluency")}
+            testID="partb-back-home"
+          >
+            <Feather name="arrow-left" size={14} color={colors.primaryFg} />
+            <Text style={styles.errorCtaText}>Back to Fluency</Text>
+          </TouchableOpacity>
         </View>
       </SafeAreaView>
     );
@@ -284,4 +322,18 @@ const styles = StyleSheet.create({
   finaliseBtnText: { color: colors.primaryFg, fontWeight: "700", fontSize: 15 },
   skipBtn: { padding: spacing.md, alignItems: "center" },
   skipBtnText: { color: colors.textSecondary, fontWeight: "600", fontSize: 13, textDecorationLine: "underline" },
+  errorState: {
+    flex: 1, alignItems: "center", justifyContent: "center",
+    padding: spacing.xl, gap: spacing.sm,
+  },
+  errorTitle: { fontSize: 18, fontWeight: "700", color: colors.textPrimary, marginTop: 4 },
+  errorSub: { fontSize: 13, color: colors.textSecondary, textAlign: "center" },
+  errorCta: {
+    marginTop: spacing.md,
+    flexDirection: "row", alignItems: "center", gap: 6,
+    backgroundColor: colors.primary,
+    paddingHorizontal: spacing.xl, paddingVertical: 12,
+    borderRadius: radii.button,
+  },
+  errorCtaText: { color: colors.primaryFg, fontWeight: "700", fontSize: 14 },
 });
