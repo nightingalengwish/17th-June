@@ -153,7 +153,7 @@ export default function PartBCall() {
     if (phase !== "listening") return;
     setPhase("thinking");
     try {
-      await audioRecorder.stop();
+      try { await audioRecorder.stop(); } catch {}
       await setNativePlaybackMode();
       const uri = audioRecorder.uri;
       if (!uri) throw new Error("No recording captured.");
@@ -170,10 +170,13 @@ export default function PartBCall() {
       if (resp.ai_audio_b64) {
         await playBase64Mp3(resp.ai_audio_b64);
       }
+      // Re-arm mic for the next turn immediately (defensive)
+      try { await setNativeRecordingMode(); } catch {}
       setPhase("ready");
     } catch (e: any) {
       console.warn("Turn failed", e?.message);
       Alert.alert("Couldn't send your voice", e?.message || "Try again.");
+      try { await setNativeRecordingMode(); } catch {}
       setPhase("ready");
     }
   }, [audioRecorder, phase, id, callIdx]);

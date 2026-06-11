@@ -36,7 +36,7 @@ const SKILL_META: Record<string, { label: string; color: string; bg: string; ico
   pronunciation: { label: "Pronunciation", color: "#10B981", bg: "#D1FAE5", icon: "microphone-variant", lib: "mat" },
   vocabulary: { label: "Vocabulary", color: "#3B82F6", bg: "#DBEAFE", icon: "book-open", lib: "feather" },
   grammar: { label: "Grammar", color: "#F59E0B", bg: "#FEF3C7", icon: "edit-3", lib: "feather" },
-  sentence_formation: { label: "Sentence Form", color: "#EC4899", bg: "#FCE7F3", icon: "message-square", lib: "feather" },
+  sentence_formation: { label: "Sentence Formation", color: "#EC4899", bg: "#FCE7F3", icon: "message-square", lib: "feather" },
 };
 
 const SKILL_ORDER = ["listening", "pronunciation", "vocabulary", "grammar", "sentence_formation"];
@@ -218,8 +218,8 @@ export default function Home() {
   const totalCalls = stats?.sessions ?? 0;
   const practiceMinutes = stats?.total_minutes ?? 0;
   const practiceHours = practiceMinutes > 0 ? (practiceMinutes / 60).toFixed(1) + "h" : "0h";
-  // Vocab + streak: no data source yet → 0 (MVP)
-  const vocabCount = 0;
+  // Real assessment count from backend; streak still has no source → 0 (MVP)
+  const assessmentCount = fluency?.assessment_count ?? 0;
   const streakDays = 0;
 
   const greeting = (() => {
@@ -280,10 +280,10 @@ export default function Home() {
           <StatCard icon="phone" lib="feather" label="Total Calls" value={String(totalCalls)} />
           <StatCard icon="clock" lib="feather" label="Practice Time" value={practiceHours} />
           <StatCard
-            icon="book"
+            icon="award"
             lib="feather"
-            label="Vocabulary"
-            value={vocabCount > 0 ? String(vocabCount) : "0"}
+            label="Assessments"
+            value={String(assessmentCount)}
           />
           <StatCard
             icon="fire"

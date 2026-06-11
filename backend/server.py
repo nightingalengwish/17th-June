@@ -1215,8 +1215,10 @@ async def fluency_current(guest_id: str):
         {"_id": 0},
         sort=[("completed_at", -1)],
     )
+    # Count of completed assessments for this guest
+    count = await fluency_col.count_documents({"guest_id": guest_id, "status": "completed"})
     if not doc:
-        return {"has_assessment": False}
+        return {"has_assessment": False, "assessment_count": count}
     r = doc.get("result", {}) or {}
     # Compute trend vs previous one
     prev = await fluency_col.find(
@@ -1233,8 +1235,10 @@ async def fluency_current(guest_id: str):
         "assessment_id": doc["id"],
         "total_score": r.get("total_score"),
         "level": r.get("level"),
+        "skill_scores": r.get("skill_scores"),
         "completed_at": doc.get("completed_at"),
         "trend": trend,
+        "assessment_count": count,
     }
 
 
