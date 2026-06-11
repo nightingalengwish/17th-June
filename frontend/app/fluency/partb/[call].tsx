@@ -60,6 +60,7 @@ export default function PartBCall() {
   const [elapsed, setElapsed] = useState(0);
   const [ending, setEnding] = useState(false);
   const [summary, setSummary] = useState<any>(null);
+  const [showCaptions, setShowCaptions] = useState(true);
 
   const startedAtRef = useRef<number>(Date.now());
   const tickRef = useRef<any>(null);
@@ -113,6 +114,8 @@ export default function PartBCall() {
 
   // ---- Mic perms ----
   const ensureMicPermission = useCallback(async () => {
+    // Always re-arm recording mode (TTS playback after each AI turn flips it to playback mode)
+    try { await setNativeRecordingMode(); } catch (e) { console.warn("Set recording mode failed", e); }
     if (permissionAskedRef.current) return true;
     try {
       const perm = await requestRecordingPermissionsAsync();
@@ -120,7 +123,6 @@ export default function PartBCall() {
         Alert.alert("Microphone needed", "Please enable mic access to take this call.");
         return false;
       }
-      await setNativeRecordingMode();
       permissionAskedRef.current = true;
       return true;
     } catch (e) {
@@ -136,6 +138,8 @@ export default function PartBCall() {
     if (!ok) return;
     try {
       setPhase("listening");
+      // Small settle delay so the prior recorder finalises cleanly between turns
+      await new Promise((r) => setTimeout(r, 200));
       await audioRecorder.prepareToRecordAsync();
       audioRecorder.record();
     } catch (e: any) {
@@ -231,6 +235,13 @@ export default function PartBCall() {
             Call {callIdx + 1} of 3 · {scenario.company}
           </Text>
         </View>
+        <TouchableOpacity
+          onPress={() => setShowCaptions((v) => !v)}
+          style={[styles.ccBtn, showCaptions && styles.ccBtnActive]}
+          testID="cc-toggle"
+        >
+          <Text style={[styles.ccBtnText, showCaptions && { color: colors.primaryFg }]}>CC</Text>
+        </TouchableOpacity>
         <View style={[styles.timer, timeOverrun && { backgroundColor: colors.warning }, isMinReached && !timeOverrun && { backgroundColor: colors.success }]}>
           <Feather name="clock" size={12} color={colors.primaryFg} />
           <Text style={styles.timerText}>{timeText}</Text>
@@ -281,6 +292,14 @@ export default function PartBCall() {
       </ScrollView>
 
       {/* Controls */}
+      {showCaptions && messages.length > 0 && (
+        <View style={styles.captionStrip}>
+          <Text style={styles.captionLabel}>{messages[messages.length - 1].role === "assistant" ? scenario.ai_role.toUpperCase() : "YOU"}</Text>
+          <Text style={styles.captionText} numberOfLines={3}>
+            {messages[messages.length - 1].content}
+          </Text>
+        </View>
+      )}
       <View style={styles.controls}>
         <TouchableOpacity
           style={[
@@ -396,6 +415,22 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   timerText: { color: colors.primaryFg, fontWeight: "800", fontSize: 12, fontVariant: ["tabular-nums"] },
+  ccBtn: {
+    width: 38, height: 28, borderRadius: 8,
+    backgroundColor: colors.surface,
+    borderWidth: 1, borderColor: colors.border,
+    alignItems: "center", justifyContent: "center", marginRight: 6,
+  },
+  ccBtnActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  ccBtnText: { color: colors.textPrimary, fontWeight: "800", fontSize: 11, letterSpacing: 1 },
+  captionStrip: {
+    backgroundColor: "rgba(15,23,42,0.92)",
+    paddingHorizontal: 16, paddingVertical: 10,
+    marginHorizontal: spacing.md, marginBottom: 4,
+    borderRadius: radii.input,
+  },
+  captionLabel: { color: "#94A3B8", fontSize: 10, fontWeight: "800", letterSpacing: 1, marginBottom: 2 },
+  captionText: { color: "#FFFFFF", fontSize: 14, fontWeight: "500", lineHeight: 18 },
   banner: {
     backgroundColor: colors.accentSubtle,
     margin: spacing.md, padding: spacing.md, borderRadius: radii.card,
