@@ -4,6 +4,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -17,20 +18,22 @@ import Svg, { Circle } from "react-native-svg";
 
 import { api, getGuestId } from "@/src/api";
 
+const LOGO = require("../assets/images/engwish-logo.png");
+
 // ----- Theme constants -----
-const PURPLE = "#6C3AED";
-const PURPLE_DARK = "#5B21B6";
-const PURPLE_SOFT = "#EDE9FE";
-const BG = "#F8F7FF";
+const SKY = "#0EA5E9";
+const SKY_DARK = "#0369A1";
+const SKY_SOFT = "#E0F2FE";
+const BG = "#F0F9FF";
 const SURFACE = "#FFFFFF";
 const TEXT = "#0F172A";
 const TEXT_MUTED = "#64748B";
 const TEXT_FAINT = "#94A3B8";
-const BORDER = "#EEEAF8";
+const BORDER = "#E0EAF5";
 
 const SKILL_META: Record<string, { label: string; color: string; bg: string; icon: any; lib: "feather" | "ion" | "mat" }> = {
-  listening: { label: "Listening", color: PURPLE, bg: "#EDE9FE", icon: "headphones", lib: "feather" },
-  pronunciation: { label: "Pronunciation", color: "#10B981", bg: "#D1FAE5", icon: "graphic-eq", lib: "mat" },
+  listening: { label: "Listening", color: SKY, bg: SKY_SOFT, icon: "headphones", lib: "feather" },
+  pronunciation: { label: "Pronunciation", color: "#10B981", bg: "#D1FAE5", icon: "microphone-variant", lib: "mat" },
   vocabulary: { label: "Vocabulary", color: "#3B82F6", bg: "#DBEAFE", icon: "book-open", lib: "feather" },
   grammar: { label: "Grammar", color: "#F59E0B", bg: "#FEF3C7", icon: "edit-3", lib: "feather" },
   sentence_formation: { label: "Sentence Form", color: "#EC4899", bg: "#FCE7F3", icon: "message-square", lib: "feather" },
@@ -39,7 +42,7 @@ const SKILL_META: Record<string, { label: string; color: string; bg: string; ico
 const SKILL_ORDER = ["listening", "pronunciation", "vocabulary", "grammar", "sentence_formation"];
 
 const PRACTICE_CATEGORIES = [
-  { id: "Job Interview", title: "Job Interview", icon: "briefcase", lib: "feather", color: PURPLE, bg: "#EDE9FE" },
+  { id: "Job Interview", title: "Job Interview", icon: "briefcase", lib: "feather", color: SKY, bg: SKY_SOFT },
   { id: "Shopping", title: "Shopping", icon: "shopping-bag", lib: "feather", color: "#10B981", bg: "#D1FAE5" },
   { id: "Travel", title: "Travel", icon: "airplane", lib: "ion", color: "#3B82F6", bg: "#DBEAFE" },
   { id: "Banking", title: "Banking", icon: "bank", lib: "mat", color: "#F59E0B", bg: "#FEF3C7" },
@@ -71,12 +74,12 @@ function CircularProgress({ value, size = 124, stroke = 10 }: { value: number; s
   return (
     <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
       <Svg width={size} height={size}>
-        <Circle cx={size / 2} cy={size / 2} r={r} stroke={PURPLE_SOFT} strokeWidth={stroke} fill="none" />
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={SKY_SOFT} strokeWidth={stroke} fill="none" />
         <Circle
           cx={size / 2}
           cy={size / 2}
           r={r}
-          stroke={PURPLE}
+          stroke={SKY}
           strokeWidth={stroke}
           fill="none"
           strokeLinecap="round"
@@ -87,7 +90,7 @@ function CircularProgress({ value, size = 124, stroke = 10 }: { value: number; s
       </Svg>
       <View style={{ position: "absolute", alignItems: "center" }}>
         <Text style={{ fontSize: 30, fontWeight: "800", color: TEXT }}>{v > 0 ? v : 0}</Text>
-        <Text style={{ fontSize: 11, fontWeight: "700", color: PURPLE, marginTop: 2 }}>{v > 0 ? ratingLabel : "Start"}</Text>
+        <Text style={{ fontSize: 11, fontWeight: "700", color: SKY, marginTop: 2 }}>{v > 0 ? ratingLabel : "Start"}</Text>
         {v > 0 && <Text style={{ fontSize: 9, color: TEXT_MUTED, marginTop: 1 }}>Keep it up!</Text>}
       </View>
     </View>
@@ -116,7 +119,7 @@ function SkillRow({ skillKey, value }: { skillKey: string; value: number | null 
 
 // ----- Stat card -----
 function StatCard({
-  icon, lib, label, value, iconColor = PURPLE, iconBg = PURPLE_SOFT,
+  icon, lib, label, value, iconColor = SKY, iconBg = SKY_SOFT,
 }: {
   icon: string; lib: "feather" | "ion" | "mat"; label: string; value: string; iconColor?: string; iconBg?: string;
 }) {
@@ -147,8 +150,8 @@ function BottomNav({ active }: { active: "home" | "practice" | "assessment" | "p
         const isActive = it.key === active;
         return (
           <TouchableOpacity key={it.key} style={styles.navItem} onPress={it.onPress} testID={`nav-${it.key}`}>
-            {renderIcon(it.icon, it.lib, 20, isActive ? PURPLE : TEXT_FAINT)}
-            <Text style={[styles.navLabel, { color: isActive ? PURPLE : TEXT_FAINT, fontWeight: isActive ? "700" : "500" }]}>
+            {renderIcon(it.icon, it.lib, 20, isActive ? SKY : TEXT_FAINT)}
+            <Text style={[styles.navLabel, { color: isActive ? SKY : TEXT_FAINT, fontWeight: isActive ? "700" : "500" }]}>
               {it.label}
             </Text>
           </TouchableOpacity>
@@ -202,7 +205,7 @@ export default function Home() {
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.loader}>
-          <ActivityIndicator color={PURPLE} />
+          <ActivityIndicator color={SKY} />
         </View>
       </SafeAreaView>
     );
@@ -231,18 +234,13 @@ export default function Home() {
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={PURPLE} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={SKY} />}
       >
-        {/* Top bar */}
+        {/* Top bar — brand logo only */}
         <View style={styles.topBar}>
-          <TouchableOpacity style={styles.topIconBtn} onPress={() => router.push("/profile")} testID="open-menu">
-            <Feather name="menu" size={22} color={TEXT} />
-          </TouchableOpacity>
+          <Image source={LOGO} style={styles.logo} resizeMode="contain" />
+          <Text style={styles.brand}>Engwish</Text>
           <View style={{ flex: 1 }} />
-          <TouchableOpacity style={styles.topIconBtn} testID="notifications">
-            <Feather name="bell" size={20} color={TEXT} />
-            <View style={styles.notifDot} />
-          </TouchableOpacity>
         </View>
 
         {/* Greeting */}
@@ -268,11 +266,11 @@ export default function Home() {
               onPress={() => router.push("/fluency")}
               testID="take-assessment-cta"
             >
-              <Feather name="award" size={14} color={PURPLE} />
+              <Feather name="award" size={14} color={SKY} />
               <Text style={styles.takeAssessmentInlineText}>
                 Take an assessment to see your real scores
               </Text>
-              <Feather name="chevron-right" size={14} color={PURPLE} />
+              <Feather name="chevron-right" size={14} color={SKY} />
             </TouchableOpacity>
           )}
         </View>
@@ -300,13 +298,13 @@ export default function Home() {
         {/* Tip of the Day */}
         <View style={styles.tipCard}>
           <View style={styles.tipIconWrap}>
-            <Ionicons name="bulb" size={20} color={PURPLE} />
+            <Ionicons name="bulb" size={20} color={SKY} />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.tipTitle}>Tip of the Day</Text>
             <Text style={styles.tipBody}>{TIPS[tipIdx]}</Text>
           </View>
-          <Feather name="chevron-right" size={18} color={PURPLE} />
+          <Feather name="chevron-right" size={18} color={SKY} />
         </View>
 
         {/* Recommended Practice */}
@@ -348,18 +346,9 @@ const styles = StyleSheet.create({
   scroll: { padding: 16, paddingBottom: 100 },
 
   // Top bar
-  topBar: { flexDirection: "row", alignItems: "center", marginBottom: 8 },
-  topIconBtn: {
-    width: 40, height: 40, borderRadius: 12,
-    backgroundColor: SURFACE, alignItems: "center", justifyContent: "center",
-    shadowColor: PURPLE, shadowOpacity: 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
-  },
-  notifDot: {
-    position: "absolute", top: 9, right: 11,
-    width: 8, height: 8, borderRadius: 999, backgroundColor: PURPLE,
-    borderWidth: 1.5, borderColor: SURFACE,
-  },
+  topBar: { flexDirection: "row", alignItems: "center", marginBottom: 8, gap: 10, paddingVertical: 4 },
+  logo: { width: 36, height: 36, borderRadius: 10 },
+  brand: { fontSize: 18, fontWeight: "800", color: SKY_DARK, letterSpacing: 0.5 },
 
   greeting: { fontSize: 24, fontWeight: "800", color: TEXT, marginTop: 4 },
   subtitle: { fontSize: 13, color: TEXT_MUTED, marginTop: 2, marginBottom: 16 },
@@ -367,7 +356,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: SURFACE, borderRadius: 20,
     padding: 16, marginBottom: 16,
-    shadowColor: PURPLE, shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 4 },
+    shadowColor: SKY, shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 4 },
     elevation: 2,
   },
   skillsCardRow: { flexDirection: "row", gap: 12, alignItems: "center" },
@@ -381,7 +370,7 @@ const styles = StyleSheet.create({
     alignItems: "center", justifyContent: "center",
   },
   skillLabel: { width: 86, fontSize: 12, color: TEXT, fontWeight: "600" },
-  skillBarTrack: { flex: 1, height: 6, backgroundColor: PURPLE_SOFT, borderRadius: 999, overflow: "hidden" },
+  skillBarTrack: { flex: 1, height: 6, backgroundColor: SKY_SOFT, borderRadius: 999, overflow: "hidden" },
   skillBarFill: { height: 6, borderRadius: 999 },
   skillScore: { fontSize: 12, fontWeight: "800", width: 28, textAlign: "right" },
 
@@ -390,14 +379,14 @@ const styles = StyleSheet.create({
     marginTop: 14, paddingTop: 12,
     borderTopWidth: 1, borderTopColor: BORDER,
   },
-  takeAssessmentInlineText: { flex: 1, color: PURPLE, fontWeight: "700", fontSize: 12 },
+  takeAssessmentInlineText: { flex: 1, color: SKY, fontWeight: "700", fontSize: 12 },
 
   statsRow: { flexDirection: "row", gap: 10, marginBottom: 16 },
   statCard: {
     flex: 1,
     backgroundColor: SURFACE, borderRadius: 16, padding: 12,
     alignItems: "center",
-    shadowColor: PURPLE, shadowOpacity: 0.05, shadowRadius: 8, shadowOffset: { width: 0, height: 2 },
+    shadowColor: SKY, shadowOpacity: 0.05, shadowRadius: 8, shadowOffset: { width: 0, height: 2 },
     elevation: 1,
   },
   statIconWrap: {
@@ -409,7 +398,7 @@ const styles = StyleSheet.create({
 
   tipCard: {
     flexDirection: "row", alignItems: "center", gap: 12,
-    backgroundColor: PURPLE_SOFT, borderRadius: 16, padding: 14,
+    backgroundColor: SKY_SOFT, borderRadius: 16, padding: 14,
     marginBottom: 20,
     borderWidth: 1, borderColor: "#DDD6FE",
   },
@@ -417,12 +406,12 @@ const styles = StyleSheet.create({
     width: 36, height: 36, borderRadius: 12,
     backgroundColor: SURFACE, alignItems: "center", justifyContent: "center",
   },
-  tipTitle: { fontSize: 14, fontWeight: "800", color: PURPLE_DARK },
+  tipTitle: { fontSize: 14, fontWeight: "800", color: SKY_DARK },
   tipBody: { fontSize: 12, color: TEXT_MUTED, marginTop: 2, lineHeight: 16 },
 
   sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 },
   sectionTitle: { fontSize: 16, fontWeight: "800", color: TEXT },
-  viewAll: { fontSize: 13, color: PURPLE, fontWeight: "700" },
+  viewAll: { fontSize: 13, color: SKY, fontWeight: "700" },
 
   practiceGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   practiceCard: {
@@ -430,7 +419,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     flexDirection: "row", alignItems: "center", gap: 10,
     backgroundColor: SURFACE, borderRadius: 14, padding: 12,
-    shadowColor: PURPLE, shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
+    shadowColor: SKY, shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
     elevation: 1,
   },
   practiceIconBox: {

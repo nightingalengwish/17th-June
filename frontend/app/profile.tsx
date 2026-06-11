@@ -17,7 +17,7 @@ export default function Profile() {
       </View>
       <View style={styles.content}>
         <View style={styles.avatar}>
-          <Feather name="user" size={36} color="#6C3AED" />
+          <Feather name="user" size={36} color="#0EA5E9" />
         </View>
         <Text style={styles.name}>Guest User</Text>
         <Text style={styles.subtitle}>Sign-in coming soon</Text>
@@ -31,27 +31,27 @@ export default function Profile() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#F8F7FF" },
+  safe: { flex: 1, backgroundColor: "#F0F9FF" },
   headerRow: {
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
     paddingHorizontal: 16, paddingVertical: 12,
   },
   headerBtn: {
     width: 36, height: 36, borderRadius: 12,
-    backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#EDE9FE",
+    backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E0F2FE",
     alignItems: "center", justifyContent: "center",
   },
   headerTitle: { fontSize: 16, fontWeight: "700", color: "#0F172A" },
   content: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 32 },
   avatar: {
     width: 84, height: 84, borderRadius: 999,
-    backgroundColor: "#EDE9FE", alignItems: "center", justifyContent: "center",
+    backgroundColor: "#E0F2FE", alignItems: "center", justifyContent: "center",
   },
   name: { fontSize: 20, fontWeight: "700", color: "#0F172A", marginTop: 8 },
   subtitle: { fontSize: 13, color: "#64748B" },
   cta: {
     marginTop: 16, flexDirection: "row", alignItems: "center", gap: 6,
-    backgroundColor: "#6C3AED", paddingHorizontal: 24, paddingVertical: 12, borderRadius: 12,
+    backgroundColor: "#0EA5E9", paddingHorizontal: 24, paddingVertical: 12, borderRadius: 12,
   },
   ctaText: { color: "#FFFFFF", fontWeight: "700", fontSize: 14 },
 });
