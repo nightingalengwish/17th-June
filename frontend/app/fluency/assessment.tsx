@@ -30,6 +30,9 @@ import {
   uriToBase64,
 } from "@/src/audio";
 import { colors, radii, spacing } from "@/src/theme";
+import { storage } from "@/src/utils/storage";
+
+const PROGRESS_KEY = "engwish.fluency_progress";
 
 type Section = "listening" | "vocabulary" | "grammar" | "sentence_formation" | "pronunciation";
 
@@ -95,33 +98,66 @@ export default function FluencyAssessment() {
   const [pronGrading, setPronGrading] = useState(false);
   const permissionAskedRef = useRef(false);
 
-  // ---- Initial load ----
+  // ---- Initial load (with resume support) ----
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         const cached = (globalThis as any).__fluency_pack as Pack | undefined;
-        const setPackAndState = (p: Pack) => {
-          setPack(p);
-          setAnswers({
-            listening: Array(p.listening.length).fill(""),
-            vocabulary: Array(p.vocabulary.length).fill(-1),
-            grammar: Array(p.grammar.length).fill(-1),
-            sentence_formation: Array(p.sentence_formation.length).fill(""),
-          });
-        };
         let aid = String(id || "");
-        if (cached) {
-          setPackAndState(cached);
+        let restoredAnswers: any = null;
+        let restoredPron: any = null;
+        let restoredSection: Section | null = null;
+        let restoredQIndex: number | null = null;
+        let restoredPack: Pack | null = null;
+
+        // 1. Try AsyncStorage resume (only if matching assessment id)
+        const saved = await storage.getItem<any>(PROGRESS_KEY, null as any);
+        if (saved && saved.assessment_id && (saved.assessment_id === aid || !aid)) {
+          aid = saved.assessment_id;
+          restoredPack = saved.pack;
+          restoredAnswers = saved.answers;
+          restoredPron = saved.pronResults;
+          restoredSection = saved.section as Section;
+          restoredQIndex = typeof saved.qIndex === "number" ? saved.qIndex : 0;
+          if (!aid) {
+            router.replace({ pathname: "/fluency/assessment", params: { id: aid } });
+          }
+        }
+
+        const finalisePack = (p: Pack, ans?: any, pron?: any, sec?: Section, qi?: number) => {
+          setPack(p);
+          setAnswers(
+            ans || {
+              listening: Array(p.listening.length).fill(""),
+              vocabulary: Array(p.vocabulary.length).fill(-1),
+              grammar: Array(p.grammar.length).fill(-1),
+              sentence_formation: Array(p.sentence_formation.length).fill(""),
+            },
+          );
+          if (pron) setPronResults(pron);
+          if (sec) setSection(sec);
+          if (typeof qi === "number") setQIndex(qi);
+        };
+
+        if (restoredPack) {
+          if (cancelled) return;
+          finalisePack(restoredPack, restoredAnswers, restoredPron, restoredSection || "listening", restoredQIndex ?? 0);
+        } else if (cached) {
+          if (cancelled) return;
+          finalisePack(cached);
         } else {
+          // Fresh start
           const guestId = await getGuestId();
           const fresh = await api.fluencyStart(guestId);
           (globalThis as any).__fluency_pack = fresh.pack as Pack;
-          setPackAndState(fresh.pack as Pack);
+          if (cancelled) return;
+          finalisePack(fresh.pack as Pack);
           aid = fresh.assessment_id;
           router.replace({ pathname: "/fluency/assessment", params: { id: aid } });
         }
-        // Fetch pronunciation paragraphs in parallel
+
+        // Pronunciation paragraphs in parallel
         try {
           const guestId = await getGuestId();
           const pr = await api.fluencyPronunciationParagraphs(aid, guestId);
@@ -142,8 +178,32 @@ export default function FluencyAssessment() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ---- Auto-save progress to AsyncStorage ----
+  useEffect(() => {
+    if (!pack || !id) return;
+    const t = setTimeout(() => {
+      storage
+        .setItem(PROGRESS_KEY, {
+          assessment_id: String(id),
+          pack,
+          answers,
+          pronResults,
+          section,
+          qIndex,
+          updated_at: new Date().toISOString(),
+        })
+        .catch(() => {});
+    }, 350);
+    return () => clearTimeout(t);
+  }, [pack, id, answers, pronResults, section, qIndex]);
+
   useEffect(() => {
     if (section === "listening") setPlaysLeft(3);
+    // Reset any stale recording state when navigating to a new question (fixes Q20 mic bug)
+    if (section === "pronunciation") {
+      setRecording(false);
+      setPronGrading(false);
+    }
   }, [section, qIndex]);
 
   // ---- Counts ----
@@ -201,8 +261,14 @@ export default function FluencyAssessment() {
     }
   }, [pack, qIndex, playsLeft]);
 
-  // ---- Pronunciation recording ----
+  // ---- Mic perms ----
   const ensureMicPermission = useCallback(async () => {
+    // Always re-arm recording mode (after grading, mode may be playback)
+    try {
+      await setNativeRecordingMode();
+    } catch (e) {
+      console.warn("Set recording mode failed", e);
+    }
     if (permissionAskedRef.current) return true;
     try {
       const perm = await requestRecordingPermissionsAsync();
@@ -213,7 +279,6 @@ export default function FluencyAssessment() {
         );
         return false;
       }
-      await setNativeRecordingMode();
       permissionAskedRef.current = true;
       return true;
     } catch (e) {
@@ -227,6 +292,10 @@ export default function FluencyAssessment() {
     if (!ok) return;
     try {
       setRecording(true);
+      // Small settle delay so the prior recorder finalises cleanly (fixes Q20 mic on web/native)
+      await new Promise((r) => setTimeout(r, 250));
+      // Belt-and-braces: re-arm recording mode in case it slipped to playback after grading Q19
+      try { await setNativeRecordingMode(); } catch {}
       await audioRecorder.prepareToRecordAsync();
       audioRecorder.record();
     } catch (e: any) {
@@ -310,6 +379,7 @@ export default function FluencyAssessment() {
       const guestId = await getGuestId();
       await api.fluencyComplete(String(id), guestId, answers);
       delete (globalThis as any).__fluency_pack;
+      await storage.removeItem(PROGRESS_KEY).catch(() => {});
       router.replace({
         pathname: "/fluency/partb",
         params: { id: String(id) },
@@ -323,17 +393,29 @@ export default function FluencyAssessment() {
   };
 
   const onQuit = () => {
-    Alert.alert("Quit assessment?", "Your answers will be discarded.", [
-      { text: "Continue", style: "cancel" },
-      {
-        text: "Quit",
-        style: "destructive",
-        onPress: () => {
-          delete (globalThis as any).__fluency_pack;
-          router.replace("/fluency");
+    Alert.alert(
+      "Exit assessment?",
+      "Your progress will be saved. You can resume from where you left off.",
+      [
+        { text: "Keep going", style: "cancel" },
+        {
+          text: "Save & Exit",
+          onPress: () => {
+            // progress already auto-saved; just navigate away
+            router.replace("/fluency");
+          },
         },
-      },
-    ]);
+        {
+          text: "Discard",
+          style: "destructive",
+          onPress: async () => {
+            delete (globalThis as any).__fluency_pack;
+            await storage.removeItem(PROGRESS_KEY).catch(() => {});
+            router.replace("/fluency");
+          },
+        },
+      ],
+    );
   };
 
   // ---- Render ----

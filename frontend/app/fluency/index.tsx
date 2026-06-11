@@ -14,7 +14,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { api, getGuestId } from "@/src/api";
 import { colors, radii, spacing } from "@/src/theme";
+import { storage } from "@/src/utils/storage";
 import { formatTrend, levelForScore } from "@/src/utils/fluencyLevels";
+
+const PROGRESS_KEY = "engwish.fluency_progress";
 
 export default function FluencyIntro() {
   const router = useRouter();
