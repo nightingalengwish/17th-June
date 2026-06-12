@@ -5,6 +5,7 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -63,6 +64,10 @@ export default function CallScreen() {
 
   // Red-Dress scenario gets a custom UI per spec
   const isRedDress = id === "scn-001";
+  const [rdShowDetails, setRdShowDetails] = useState(false);
+  const [rdFullModal, setRdFullModal] = useState(false);
+  const [liveTips, setLiveTips] = useState<string[]>([]);
+  const [tipIdx, setTipIdx] = useState(0);
   const aiScale = useSharedValue(1);
   const userScale = useSharedValue(1);
 
@@ -162,6 +167,8 @@ export default function CallScreen() {
       setLastAiAudio(startResp.ai_audio_b64 || "");
       setPlaybook(Array.isArray(startResp.playbook) ? startResp.playbook : []);
       setPlaybookIdx(0);
+      setLiveTips(Array.isArray(startResp.live_tips) ? startResp.live_tips : []);
+      setTipIdx(0);
       setPhase("ai_speaking");
       if (startResp.ai_audio_b64 && !mutedRef.current) {
         await playBase64Mp3(startResp.ai_audio_b64);
@@ -238,6 +245,10 @@ export default function CallScreen() {
       });
       setMessages(resp.messages);
       setLastAiAudio(resp.ai_audio_b64 || "");
+      if (Array.isArray(resp.live_tips) && resp.live_tips.length > 0) {
+        setLiveTips(resp.live_tips);
+        setTipIdx(0);
+      }
       setPhase("ai_speaking");
       if (!muted && resp.ai_audio_b64) {
         await playBase64Mp3(resp.ai_audio_b64);
@@ -266,6 +277,10 @@ export default function CallScreen() {
         });
         setMessages(resp.messages);
         setLastAiAudio(resp.ai_audio_b64 || "");
+        if (Array.isArray(resp.live_tips) && resp.live_tips.length > 0) {
+          setLiveTips(resp.live_tips);
+          setTipIdx(0);
+        }
         setPhase("ai_speaking");
         if (!mutedRef.current && resp.ai_audio_b64) {
           await playBase64Mp3(resp.ai_audio_b64);
@@ -359,6 +374,10 @@ export default function CallScreen() {
       const resp = await api.sessionTurn(sessionId, { guest_id: guestId, text: txt });
       setMessages(resp.messages);
       setLastAiAudio(resp.ai_audio_b64 || "");
+      if (Array.isArray(resp.live_tips) && resp.live_tips.length > 0) {
+        setLiveTips(resp.live_tips);
+        setTipIdx(0);
+      }
       setPhase("ai_speaking");
       if (!muted && resp.ai_audio_b64) {
         await playBase64Mp3(resp.ai_audio_b64);
@@ -439,8 +458,22 @@ export default function CallScreen() {
   // RED-DRESS scenario gets a completely custom dark UI per spec
   // ============================================================
   if (isRedDress) {
-    const stepIdx = Math.min(playbookIdx, (playbook.length || 6) - 1);
-    const stepTotal = playbook.length || 6;
+    const tipFallback = playbook[Math.min(playbookIdx, (playbook.length || 1) - 1)]?.step;
+    const currentTipText = liveTips.length > 0
+      ? liveTips[tipIdx % liveTips.length]
+      : (tipFallback || "Tap the mic and greet Priya — confirm her order and listen for her concern.");
+    const totalTips = liveTips.length || 1;
+
+    // Quick details for the dropdown (most relevant for an e-commerce call)
+    const quickFields = ["product", "sku", "price", "available_sizes", "delivery_eta"] as const;
+    const ci = (scenario.customer_info || {}) as Record<string, any>;
+    const quickPairs: { label: string; value: string }[] = [];
+    quickFields.forEach((k) => {
+      if (ci[k]) quickPairs.push({ label: k.replace(/_/g, " ").toUpperCase(), value: String(ci[k]) });
+    });
+
+    const allEntries = Object.entries(ci);
+
     return (
       <SafeAreaView style={rdStyles.safe} edges={["top"]}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -453,14 +486,22 @@ export default function CallScreen() {
               <Text style={rdStyles.topTitle}>Live Practice Call</Text>
               <Text style={rdStyles.topSub}>{fmt(elapsed)} · in progress</Text>
             </View>
-            <View style={[rdStyles.liveDot]} />
+            <TouchableOpacity
+              onPress={() => setShowCaptions((c) => !c)}
+              style={[rdStyles.ccBtn, showCaptions && rdStyles.ccBtnOn]}
+              testID="captions-toggle"
+            >
+              <Text style={[rdStyles.ccBtnTxt, showCaptions && { color: "#0F172A" }]}>CC</Text>
+            </TouchableOpacity>
+            <View style={rdStyles.liveDot} />
           </View>
 
-          {/* ACTIVE CUSTOMER card */}
+          {/* ACTIVE CUSTOMER card — tap to expand inline details */}
           <TouchableOpacity
             style={rdStyles.customerCard}
             activeOpacity={0.85}
-            onPress={() => setPlaybookHidden((v) => !v)}
+            onPress={() => setRdShowDetails((v) => !v)}
+            testID="customer-card"
           >
             <View style={rdStyles.avatar}>
               <Text style={rdStyles.avatarTxt}>PS</Text>
@@ -470,8 +511,31 @@ export default function CallScreen() {
               <Text style={rdStyles.cardName}>Priya Sharma</Text>
               <Text style={rdStyles.cardMeta}>Premium · Mumbai, MH</Text>
             </View>
-            <Feather name="chevron-right" size={18} color="#94A3B8" />
+            <Feather name={rdShowDetails ? "chevron-up" : "chevron-down"} size={18} color="#94A3B8" />
           </TouchableOpacity>
+
+          {rdShowDetails && (
+            <View style={rdStyles.detailsCard} testID="customer-details-dropdown">
+              {quickPairs.length === 0 ? (
+                <Text style={rdStyles.detailEmpty}>No quick details available.</Text>
+              ) : (
+                quickPairs.map((p) => (
+                  <View key={p.label} style={rdStyles.detailRow}>
+                    <Text style={rdStyles.detailLabel}>{p.label}</Text>
+                    <Text style={rdStyles.detailVal} numberOfLines={1}>{p.value}</Text>
+                  </View>
+                ))
+              )}
+              <TouchableOpacity
+                style={rdStyles.fullBtn}
+                onPress={() => setRdFullModal(true)}
+                testID="open-full-details"
+              >
+                <Feather name="user" size={14} color="#FFFFFF" />
+                <Text style={rdStyles.fullBtnTxt}>View full details</Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* TRANSCRIPT */}
           <ScrollView
@@ -506,28 +570,43 @@ export default function CallScreen() {
               ))
             )}
 
-            {!playbookHidden && playbook.length > 0 && (
-              <View style={rdStyles.coachCard}>
+            {/* LIVE TIPS card with Next button */}
+            {!playbookHidden && (
+              <View style={rdStyles.coachCard} testID="tip-card">
                 <View style={rdStyles.coachHead}>
                   <Feather name="zap" size={14} color="#FBBF24" />
                   <Text style={rdStyles.coachTitle}>What to Say Next</Text>
-                  <View style={rdStyles.stepPill}>
-                    <Text style={rdStyles.stepPillTxt}>Step {stepIdx + 1} of {stepTotal}</Text>
-                  </View>
+                  {liveTips.length > 0 && (
+                    <View style={rdStyles.stepPill}>
+                      <Text style={rdStyles.stepPillTxt}>
+                        Tip {(tipIdx % totalTips) + 1} of {totalTips}
+                      </Text>
+                    </View>
+                  )}
                 </View>
-                <Text style={rdStyles.coachLine}>{playbook[stepIdx]?.step || "Greet and confirm the customer's request."}</Text>
-                {playbook[stepIdx]?.example && (
-                  <Text style={[rdStyles.coachLine, { fontStyle: "italic", marginTop: 6, color: "#A78BFA" }]}>
-                    &quot;{playbook[stepIdx].example}&quot;
-                  </Text>
+                <Text style={rdStyles.coachLine}>{currentTipText}</Text>
+                {liveTips.length > 1 && (
+                  <View style={rdStyles.tipFooter}>
+                    <TouchableOpacity
+                      style={rdStyles.nextTipBtn}
+                      onPress={() => setTipIdx((i) => (i + 1) % liveTips.length)}
+                      testID="next-tip-btn"
+                    >
+                      <Text style={rdStyles.nextTipTxt}>Next</Text>
+                      <Feather name="chevron-right" size={14} color="#1E293B" />
+                    </TouchableOpacity>
+                  </View>
+                )}
+                {phase === "thinking" && liveTips.length === 0 && (
+                  <Text style={rdStyles.tipPending}>Generating live tip…</Text>
                 )}
               </View>
             )}
             <View style={{ height: 8 }} />
           </ScrollView>
 
-          {messages.length > 0 && (
-            <View style={rdStyles.capCard}>
+          {showCaptions && messages.length > 0 && (
+            <View style={rdStyles.capCard} testID="live-captions">
               <Text style={rdStyles.capHead}>LIVE CAPTIONS · CC ON</Text>
               {messages.slice(-1).map((m, i) => (
                 <Text key={i} style={rdStyles.capLine} numberOfLines={2}>
@@ -569,6 +648,40 @@ export default function CallScreen() {
               <Text style={rdStyles.bigBtnLabel}>End Call</Text>
             </View>
           </View>
+
+          {/* FULL DETAILS MODAL */}
+          <Modal
+            visible={rdFullModal}
+            transparent
+            animationType="slide"
+            onRequestClose={() => setRdFullModal(false)}
+          >
+            <View style={rdStyles.modalBackdrop}>
+              <View style={rdStyles.modalSheet}>
+                <View style={rdStyles.modalHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={rdStyles.modalTitle}>Customer Profile</Text>
+                    <Text style={rdStyles.modalSub}>Priya Sharma · Premium customer</Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setRdFullModal(false)} style={rdStyles.modalClose} testID="close-full-details">
+                    <Feather name="x" size={18} color="#FFFFFF" />
+                  </TouchableOpacity>
+                </View>
+                <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 10 }}>
+                  {allEntries.length === 0 ? (
+                    <Text style={rdStyles.detailEmpty}>No customer details available.</Text>
+                  ) : (
+                    allEntries.map(([k, v]) => (
+                      <View key={k} style={rdStyles.modalRow}>
+                        <Text style={rdStyles.modalLabel}>{k.replace(/_/g, " ").toUpperCase()}</Text>
+                        <Text style={rdStyles.modalVal}>{String(v)}</Text>
+                      </View>
+                    ))
+                  )}
+                </ScrollView>
+              </View>
+            </View>
+          </Modal>
         </KeyboardAvoidingView>
       </SafeAreaView>
     );
@@ -1287,6 +1400,54 @@ const rdStyles = StyleSheet.create({
     elevation: 4,
   },
   bigBtnLabel: { color: "#E2E8F0", fontSize: 11, fontWeight: "700" },
+  // CC toggle in topbar
+  ccBtn: {
+    paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8,
+    borderWidth: 1, borderColor: "#334155", marginRight: 8,
+  },
+  ccBtnOn: { backgroundColor: "#FBBF24", borderColor: "#FBBF24" },
+  ccBtnTxt: { color: "#94A3B8", fontSize: 12, fontWeight: "800", letterSpacing: 0.5 },
+  // Customer details dropdown
+  detailsCard: {
+    backgroundColor: "#1E293B",
+    marginHorizontal: 14, marginTop: -6, marginBottom: 6,
+    borderRadius: 12, padding: 12, gap: 6,
+    borderWidth: 1, borderColor: "#334155",
+  },
+  detailEmpty: { color: "#64748B", fontSize: 13, fontStyle: "italic" },
+  detailRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 4, gap: 12 },
+  detailLabel: { color: "#94A3B8", fontSize: 10, fontWeight: "800", letterSpacing: 0.8 },
+  detailVal: { color: "#E2E8F0", fontSize: 13, fontWeight: "600", flexShrink: 1, textAlign: "right" },
+  fullBtn: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
+    backgroundColor: "#8B5CF6", paddingVertical: 9, borderRadius: 10, marginTop: 8,
+  },
+  fullBtnTxt: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
+  // Tip card "Next" button
+  tipFooter: { flexDirection: "row", justifyContent: "flex-end", marginTop: 8 },
+  nextTipBtn: {
+    flexDirection: "row", alignItems: "center", gap: 4,
+    backgroundColor: "#FBBF24", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999,
+  },
+  nextTipTxt: { color: "#1E293B", fontWeight: "800", fontSize: 12 },
+  tipPending: { color: "#94A3B8", fontSize: 11, fontStyle: "italic", marginTop: 6 },
+  // Full-details modal
+  modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
+  modalSheet: { backgroundColor: "#0F172A", borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: "82%" },
+  modalHeader: {
+    flexDirection: "row", alignItems: "center",
+    paddingHorizontal: 16, paddingTop: 16, paddingBottom: 10,
+    borderBottomWidth: 1, borderBottomColor: "#1E293B",
+  },
+  modalTitle: { color: "#FFFFFF", fontSize: 18, fontWeight: "800" },
+  modalSub: { color: "#94A3B8", fontSize: 12, marginTop: 2 },
+  modalClose: { width: 32, height: 32, borderRadius: 999, backgroundColor: "#1E293B", alignItems: "center", justifyContent: "center" },
+  modalRow: {
+    backgroundColor: "#1E293B", borderRadius: 12, padding: 12,
+    borderWidth: 1, borderColor: "#334155",
+  },
+  modalLabel: { color: "#94A3B8", fontSize: 10, fontWeight: "800", letterSpacing: 0.8, marginBottom: 4 },
+  modalVal: { color: "#E2E8F0", fontSize: 14, fontWeight: "600" },
 });
 
 CallScreen.displayName = "CallScreen";

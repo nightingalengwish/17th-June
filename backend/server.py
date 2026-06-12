@@ -303,6 +303,83 @@ async def _ai_reply(scenario: Dict[str, Any], session_id: str, history: List[Dic
     return (reply or "").strip()
 
 
+async def _generate_live_tips(
+    scenario: Dict[str, Any],
+    messages: List[Dict[str, str]],
+    role_choice: str = "agent",
+) -> List[str]:
+    """Generate 3 contextual on-call tips for what the user should say next.
+
+    Uses gpt-4o-mini for speed. Returns 3 short, actionable suggestions
+    grounded in the live conversation so far.
+    """
+    if not EMERGENT_LLM_KEY:
+        return []
+
+    # Build short transcript (last 6 turns is enough context)
+    history = messages[-6:] if messages else []
+    transcript_lines = []
+    speaker_user = "AGENT" if role_choice == "agent" else "CUSTOMER"
+    speaker_ai = "CUSTOMER" if role_choice == "agent" else "AGENT"
+    for m in history:
+        speaker = speaker_user if m["role"] == "user" else speaker_ai
+        transcript_lines.append(f"{speaker}: {m['content']}")
+    transcript_block = "\n".join(transcript_lines) if transcript_lines else "(call just started, no turns yet)"
+
+    info_block = ", ".join(
+        f"{k}={v}" for k, v in (scenario.get("customer_info") or {}).items()
+    )
+
+    role_line = (
+        f"The USER is playing the {scenario.get('user_role','support agent')} at {scenario.get('company','the company')}."
+        if role_choice == "agent" else
+        f"The USER is playing the customer/caller. They are speaking to the {scenario.get('ai_role','agent')}."
+    )
+
+    sys_msg = (
+        "You are an in-ear spoken-English coach during a live roleplay call. "
+        "Your only job is to suggest, in real time, what the USER should say next. "
+        "Be concise. Output ONLY valid JSON, no markdown."
+    )
+
+    user_msg = (
+        f"Scenario: {scenario.get('title','')}\n"
+        f"{role_line}\n"
+        f"Known facts: {info_block}\n\n"
+        f"Live transcript so far (most recent last):\n{transcript_block}\n\n"
+        "Give EXACTLY 3 short, actionable suggestions for what the USER should say or ask NEXT, "
+        "given what the other side just said. Each suggestion must be a single full sentence the USER could literally speak. "
+        "Use natural, professional, conversational English. No labels, no prefixes like 'Tip 1:'.\n\n"
+        'Return JSON in this exact shape: {"tips": ["<suggestion 1>", "<suggestion 2>", "<suggestion 3>"]}'
+    )
+
+    try:
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"tips-{uuid.uuid4()}",
+            system_message=sys_msg,
+        ).with_model(CHAT_MODEL_PROVIDER, "gpt-4o-mini")
+        raw = await chat.send_message(UserMessage(text=user_msg))
+        text = (raw or "").strip()
+        if text.startswith("```"):
+            text = text.strip("`")
+            if text.lower().startswith("json"):
+                text = text[4:]
+            text = text.strip()
+        data = json.loads(text)
+        tips = data.get("tips") or []
+        cleaned = []
+        for t in tips:
+            if isinstance(t, str):
+                s = t.strip().strip('"').strip("'")
+                if s:
+                    cleaned.append(s)
+        return cleaned[:3]
+    except Exception as exc:
+        logger.warning("live tips generation failed: %s", exc)
+        return []
+
+
 async def _generate_report(scenario: Dict[str, Any], messages: List[Dict[str, str]]) -> Dict[str, Any]:
     """Use GPT-4o to evaluate the user and produce a structured report."""
     chat = LlmChat(
@@ -562,6 +639,12 @@ async def start_session(payload: StartSessionIn):
         logger.exception("TTS failed on session start: %s", exc)
         audio_b64 = ""
 
+    try:
+        live_tips = await _generate_live_tips(scenario, session_doc["messages"], role_choice)
+    except Exception as exc:
+        logger.warning("Initial live tips failed: %s", exc)
+        live_tips = []
+
     return {
         "session_id": session_id,
         "scenario": scenario,
@@ -570,6 +653,7 @@ async def start_session(payload: StartSessionIn):
         "ai_text": opening,
         "ai_audio_b64": audio_b64,
         "playbook": _generate_playbook(scenario, role_choice),
+        "live_tips": live_tips,
     }
 
 
@@ -624,12 +708,20 @@ async def session_turn(session_id: str, payload: TurnIn):
         logger.exception("TTS failed: %s", exc)
         audio_b64 = ""
 
+    # --- 5) Live on-call tips for what the USER should say next ---
+    try:
+        live_tips = await _generate_live_tips(scenario, messages, session.get("role_choice", "agent"))
+    except Exception as exc:
+        logger.warning("turn live tips failed: %s", exc)
+        live_tips = []
+
     return {
         "session_id": session_id,
         "user_text": user_text,
         "ai_text": ai_text,
         "ai_audio_b64": audio_b64,
         "messages": messages,
+        "live_tips": live_tips,
     }
 
 
