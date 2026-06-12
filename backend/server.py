@@ -1,4 +1,5 @@
 """Nightingale AI / ENGWISH AI — FastAPI backend for spoken-English roleplay."""
+import asyncio
 import base64
 import io
 import json
@@ -269,7 +270,12 @@ def _system_prompt_for(scenario: Dict[str, Any], role_choice: str = "agent") -> 
 
 
 async def _ai_reply(scenario: Dict[str, Any], session_id: str, history: List[Dict[str, str]], user_text: str, fast: bool = False, role_choice: str = "agent") -> str:
-    """Call GPT-4o (or mini in fast mode) with full history for an in-character reply."""
+    """Call GPT-4o (or mini in fast mode) with full history for an in-character reply.
+
+    PERF NOTE: We pass the entire recent transcript inline in the user prompt instead of
+    replaying past turns one-by-one. Replaying is N LLM round-trips per call (was the
+    main source of growing latency as the call got longer).
+    """
     model = "gpt-4o-mini" if fast else CHAT_MODEL_NAME
     sys_msg = _system_prompt_for(scenario, role_choice)
     if fast:
@@ -280,20 +286,13 @@ async def _ai_reply(scenario: Dict[str, Any], session_id: str, history: List[Dic
         system_message=sys_msg,
     ).with_model(CHAT_MODEL_PROVIDER, model)
 
-    # Replay prior turns so the chat has context (LlmChat session is in-memory; we replay each call)
-    for msg in history:
-        if msg["role"] == "user":
-            await chat.send_message(UserMessage(text=msg["content"]))
-        # assistant messages are remembered by the library on its own from prior `send_message` returns,
-        # but to be safe we only feed user turns and let the model regenerate consistently.
-        # NOTE: emergentintegrations doesn't expose injecting assistant turns. We'll instead include
-        # a transcript block inside the next user message for context.
-
-    # Build the actual user turn with conversation transcript appended for grounding
+    # Build a transcript-grounded single user turn (one LLM round trip, no replay).
     transcript_block = ""
-    if history:
+    # history already includes the latest user_msg, so drop it from the recap
+    prior = history[:-1] if history else []
+    if prior:
         lines = []
-        for m in history[-12:]:
+        for m in prior[-12:]:
             speaker = "AGENT" if m["role"] == "user" else "YOU"
             lines.append(f"{speaker}: {m['content']}")
         transcript_block = "\n[Recent conversation so far]\n" + "\n".join(lines) + "\n[End of recap]\n"
@@ -633,17 +632,24 @@ async def start_session(payload: StartSessionIn):
     }
     await sessions_col.insert_one(session_doc.copy())
 
-    try:
-        audio_b64 = await synth_tts_b64(opening, voice=payload.voice or "nova")
-    except Exception as exc:
-        logger.exception("TTS failed on session start: %s", exc)
+    # Run TTS + initial tips in parallel (tips only for the Red-Dress custom UI)
+    show_tips = scenario.get("id") == "scn-001"
+    tts_task = synth_tts_b64(opening, voice=payload.voice or "nova")
+    tips_task = (
+        _generate_live_tips(scenario, session_doc["messages"], role_choice)
+        if show_tips else asyncio.sleep(0, result=[])
+    )
+    tts_res, tips_res = await asyncio.gather(tts_task, tips_task, return_exceptions=True)
+    if isinstance(tts_res, Exception):
+        logger.exception("TTS failed on session start: %s", tts_res)
         audio_b64 = ""
-
-    try:
-        live_tips = await _generate_live_tips(scenario, session_doc["messages"], role_choice)
-    except Exception as exc:
-        logger.warning("Initial live tips failed: %s", exc)
+    else:
+        audio_b64 = tts_res or ""
+    if isinstance(tips_res, Exception):
+        logger.warning("Initial live tips failed: %s", tips_res)
         live_tips = []
+    else:
+        live_tips = tips_res or []
 
     return {
         "session_id": session_id,
@@ -701,19 +707,27 @@ async def session_turn(session_id: str, payload: TurnIn):
     messages = messages + [ai_msg]
     await sessions_col.update_one({"id": session_id}, {"$set": {"messages": messages}})
 
-    # --- 4) TTS ---
-    try:
-        audio_b64 = await synth_tts_b64(ai_text, voice=payload.voice or session.get("voice", "nova"))
-    except Exception as exc:
-        logger.exception("TTS failed: %s", exc)
-        audio_b64 = ""
+    # --- 4 + 5) TTS and live tips IN PARALLEL ---
+    voice = payload.voice or session.get("voice", "nova")
+    show_tips = scenario.get("id") == "scn-001"  # Only the custom Red-Dress UI uses live tips
+    tts_task = synth_tts_b64(ai_text, voice=voice)
+    tips_task = (
+        _generate_live_tips(scenario, messages, session.get("role_choice", "agent"))
+        if show_tips else asyncio.sleep(0, result=[])
+    )
+    tts_res, tips_res = await asyncio.gather(tts_task, tips_task, return_exceptions=True)
 
-    # --- 5) Live on-call tips for what the USER should say next ---
-    try:
-        live_tips = await _generate_live_tips(scenario, messages, session.get("role_choice", "agent"))
-    except Exception as exc:
-        logger.warning("turn live tips failed: %s", exc)
+    if isinstance(tts_res, Exception):
+        logger.exception("TTS failed: %s", tts_res)
+        audio_b64 = ""
+    else:
+        audio_b64 = tts_res or ""
+
+    if isinstance(tips_res, Exception):
+        logger.warning("turn live tips failed: %s", tips_res)
         live_tips = []
+    else:
+        live_tips = tips_res or []
 
     return {
         "session_id": session_id,
