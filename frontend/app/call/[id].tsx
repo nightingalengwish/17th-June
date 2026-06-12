@@ -435,6 +435,145 @@ export default function CallScreen() {
     ending: "Wrapping up…",
   } as any;
 
+  // ============================================================
+  // RED-DRESS scenario gets a completely custom dark UI per spec
+  // ============================================================
+  if (isRedDress) {
+    const stepIdx = Math.min(playbookIdx, (playbook.length || 6) - 1);
+    const stepTotal = playbook.length || 6;
+    return (
+      <SafeAreaView style={rdStyles.safe} edges={["top"]}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          {/* Top bar */}
+          <View style={rdStyles.topbar}>
+            <TouchableOpacity onPress={endCall} style={rdStyles.topIcon} testID="back-button">
+              <Feather name="chevron-down" size={20} color="#FFFFFF" />
+            </TouchableOpacity>
+            <View style={{ flex: 1, alignItems: "center" }}>
+              <Text style={rdStyles.topTitle}>Live Practice Call</Text>
+              <Text style={rdStyles.topSub}>{fmt(elapsed)} · in progress</Text>
+            </View>
+            <View style={[rdStyles.liveDot]} />
+          </View>
+
+          {/* ACTIVE CUSTOMER card */}
+          <TouchableOpacity
+            style={rdStyles.customerCard}
+            activeOpacity={0.85}
+            onPress={() => setPlaybookHidden((v) => !v)}
+          >
+            <View style={rdStyles.avatar}>
+              <Text style={rdStyles.avatarTxt}>PS</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={rdStyles.cardOverline}>ACTIVE CUSTOMER</Text>
+              <Text style={rdStyles.cardName}>Priya Sharma</Text>
+              <Text style={rdStyles.cardMeta}>Premium · Mumbai, MH</Text>
+            </View>
+            <Feather name="chevron-right" size={18} color="#94A3B8" />
+          </TouchableOpacity>
+
+          {/* TRANSCRIPT */}
+          <ScrollView
+            ref={transcriptRef}
+            style={{ flex: 1 }}
+            contentContainerStyle={{ padding: 14, paddingBottom: 0, gap: 10 }}
+            onContentSizeChange={() => transcriptRef.current?.scrollToEnd({ animated: true })}
+          >
+            {messages.length === 0 ? (
+              <View style={rdStyles.emptyState}>
+                <Feather name="phone-incoming" size={22} color="#475569" />
+                <Text style={rdStyles.emptyTxt}>Tap the mic to greet Priya.</Text>
+              </View>
+            ) : (
+              messages.map((m, i) => (
+                <View key={i} style={[rdStyles.msgRow, m.role === "user" && { justifyContent: "flex-end" }]}>
+                  {m.role === "assistant" && (
+                    <View style={rdStyles.bubbleAvatar}>
+                      <Text style={rdStyles.bubbleAvatarTxt}>PS</Text>
+                    </View>
+                  )}
+                  <View style={[rdStyles.bubble, m.role === "user" ? rdStyles.bubbleMe : rdStyles.bubbleAi]}>
+                    <Text style={[rdStyles.bubbleTxt, m.role === "user" && { color: "#FFFFFF" }]}>{m.content}</Text>
+                    <View style={rdStyles.bubbleFoot}>
+                      <Text style={[rdStyles.bubbleTime, m.role === "user" && { color: "#E0E7FF" }]}>
+                        {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      </Text>
+                      {m.role === "user" && <Text style={rdStyles.bubbleTick}>✓✓</Text>}
+                    </View>
+                  </View>
+                </View>
+              ))
+            )}
+
+            {!playbookHidden && playbook.length > 0 && (
+              <View style={rdStyles.coachCard}>
+                <View style={rdStyles.coachHead}>
+                  <Feather name="zap" size={14} color="#FBBF24" />
+                  <Text style={rdStyles.coachTitle}>What to Say Next</Text>
+                  <View style={rdStyles.stepPill}>
+                    <Text style={rdStyles.stepPillTxt}>Step {stepIdx + 1} of {stepTotal}</Text>
+                  </View>
+                </View>
+                <Text style={rdStyles.coachLine}>{playbook[stepIdx]?.step || "Greet and confirm the customer's request."}</Text>
+                {playbook[stepIdx]?.example && (
+                  <Text style={[rdStyles.coachLine, { fontStyle: "italic", marginTop: 6, color: "#A78BFA" }]}>
+                    &quot;{playbook[stepIdx].example}&quot;
+                  </Text>
+                )}
+              </View>
+            )}
+            <View style={{ height: 8 }} />
+          </ScrollView>
+
+          {messages.length > 0 && (
+            <View style={rdStyles.capCard}>
+              <Text style={rdStyles.capHead}>LIVE CAPTIONS · CC ON</Text>
+              {messages.slice(-1).map((m, i) => (
+                <Text key={i} style={rdStyles.capLine} numberOfLines={2}>
+                  <Text style={[rdStyles.capTag, m.role === "assistant" && { color: "#A78BFA" }]}>
+                    {m.role === "assistant" ? "AI: " : "You: "}
+                  </Text>
+                  {m.content}
+                </Text>
+              ))}
+            </View>
+          )}
+
+          <View style={[rdStyles.bottom, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+            <Animated.View style={[aiBtnStyle, { alignItems: "center", gap: 6 }]}>
+              <View style={[rdStyles.bigBtn, { backgroundColor: "#8B5CF6" }]}>
+                <Feather name="message-circle" size={22} color="#FFFFFF" />
+              </View>
+              <Text style={rdStyles.bigBtnLabel}>AI Speaking</Text>
+            </Animated.View>
+            <Animated.View style={[userBtnStyle, { alignItems: "center", gap: 6 }]}>
+              <Pressable
+                onPress={() => (phase === "listening" ? stopRecordingAndSend() : startRecording())}
+                disabled={phase !== "ready" && phase !== "listening"}
+                style={[
+                  rdStyles.bigBtn,
+                  { backgroundColor: phase === "listening" ? "#EF4444" : "#1E293B" },
+                  phase !== "ready" && phase !== "listening" && { opacity: 0.5 },
+                ]}
+                testID="mic-button"
+              >
+                <Feather name={phase === "listening" ? "square" : "mic"} size={22} color="#FFFFFF" />
+              </Pressable>
+              <Text style={rdStyles.bigBtnLabel}>{phase === "listening" ? "Stop" : "Tap to Talk"}</Text>
+            </Animated.View>
+            <View style={{ alignItems: "center", gap: 6 }}>
+              <Pressable onPress={endCall} style={[rdStyles.bigBtn, { backgroundColor: "#EF4444" }]} testID="end-call-button">
+                <Feather name="phone-off" size={20} color="#FFFFFF" />
+              </Pressable>
+              <Text style={rdStyles.bigBtnLabel}>End Call</Text>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -1087,6 +1226,67 @@ const styles = StyleSheet.create({
   },
   bigRoundLabel: { color: colors.textPrimary, fontSize: 11, fontWeight: "700" },
   hint: { fontSize: 11, color: colors.textTertiary, textAlign: "center", marginTop: spacing.sm },
+});
+
+const rdStyles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: "#0F172A" },
+  topbar: {
+    flexDirection: "row", alignItems: "center",
+    paddingHorizontal: 14, paddingVertical: 10,
+    borderBottomWidth: 1, borderBottomColor: "#1E293B",
+  },
+  topIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: "#1E293B", alignItems: "center", justifyContent: "center" },
+  topTitle: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
+  topSub: { color: "#94A3B8", fontSize: 11, marginTop: 2 },
+  liveDot: { width: 12, height: 12, borderRadius: 999, backgroundColor: "#10B981" },
+  customerCard: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    backgroundColor: "#1E293B", borderRadius: 14,
+    margin: 14, padding: 14,
+    borderWidth: 1, borderColor: "#334155",
+  },
+  avatar: { width: 44, height: 44, borderRadius: 999, backgroundColor: "#8B5CF6", alignItems: "center", justifyContent: "center" },
+  avatarTxt: { color: "#FFFFFF", fontWeight: "800" },
+  cardOverline: { fontSize: 9, fontWeight: "800", color: "#A78BFA", letterSpacing: 1.2 },
+  cardName: { color: "#FFFFFF", fontSize: 16, fontWeight: "700", marginTop: 2 },
+  cardMeta: { color: "#94A3B8", fontSize: 12, marginTop: 1 },
+  emptyState: { alignItems: "center", padding: 32, gap: 10 },
+  emptyTxt: { color: "#64748B", fontSize: 13 },
+  msgRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
+  bubbleAvatar: { width: 28, height: 28, borderRadius: 999, backgroundColor: "#8B5CF6", alignItems: "center", justifyContent: "center" },
+  bubbleAvatarTxt: { color: "#FFFFFF", fontSize: 10, fontWeight: "800" },
+  bubble: { maxWidth: "78%", padding: 12, borderRadius: 16 },
+  bubbleAi: { backgroundColor: "#1E293B", borderTopLeftRadius: 4 },
+  bubbleMe: { backgroundColor: "#8B5CF6", borderTopRightRadius: 4 },
+  bubbleTxt: { color: "#E2E8F0", fontSize: 14, lineHeight: 19 },
+  bubbleFoot: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4, alignSelf: "flex-end" },
+  bubbleTime: { color: "#64748B", fontSize: 10 },
+  bubbleTick: { color: "#A5B4FC", fontSize: 11, fontWeight: "800" },
+  coachCard: {
+    backgroundColor: "#1E293B", borderRadius: 14, padding: 12,
+    borderWidth: 1, borderColor: "#FBBF24",
+    marginTop: 6,
+  },
+  coachHead: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 6 },
+  coachTitle: { flex: 1, color: "#FBBF24", fontWeight: "800", fontSize: 12 },
+  stepPill: { backgroundColor: "#FBBF24", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  stepPillTxt: { color: "#1E293B", fontWeight: "800", fontSize: 10 },
+  coachLine: { color: "#E2E8F0", fontSize: 13, lineHeight: 18 },
+  capCard: {
+    backgroundColor: "#1E293B", marginHorizontal: 14, marginBottom: 8,
+    borderRadius: 12, padding: 10,
+  },
+  capHead: { color: "#94A3B8", fontSize: 9, fontWeight: "800", letterSpacing: 1.2, marginBottom: 4 },
+  capTag: { color: "#FFFFFF", fontWeight: "800" },
+  capLine: { color: "#E2E8F0", fontSize: 13, lineHeight: 18 },
+  bottom: { flexDirection: "row", justifyContent: "space-around", alignItems: "center", paddingVertical: 14, borderTopWidth: 1, borderTopColor: "#1E293B", backgroundColor: "#0F172A" },
+  bigBtn: {
+    width: 64, height: 64, borderRadius: 999,
+    alignItems: "center", justifyContent: "center",
+    shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+  },
+  bigBtnLabel: { color: "#E2E8F0", fontSize: 11, fontWeight: "700" },
 });
 
 CallScreen.displayName = "CallScreen";
