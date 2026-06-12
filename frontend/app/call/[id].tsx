@@ -61,6 +61,44 @@ export default function CallScreen() {
   const [playbookIdx, setPlaybookIdx] = useState(0);
   const [playbookHidden, setPlaybookHidden] = useState(false);
 
+  // Red-Dress scenario gets a custom UI per spec
+  const isRedDress = id === "scn-001";
+  const aiScale = useSharedValue(1);
+  const userScale = useSharedValue(1);
+
+  useEffect(() => {
+    if (isRedDress) setShowCaptions(true);
+  }, [isRedDress]);
+
+  useEffect(() => {
+    if (phase === "ai_speaking") {
+      aiScale.value = withRepeat(
+        withTiming(1.18, { duration: 600, easing: Easing.inOut(Easing.ease) }),
+        -1,
+        true,
+      );
+    } else {
+      cancelAnimation(aiScale);
+      aiScale.value = withTiming(1, { duration: 150 });
+    }
+  }, [phase, aiScale]);
+
+  useEffect(() => {
+    if (phase === "listening") {
+      userScale.value = withRepeat(
+        withTiming(1.2, { duration: 500, easing: Easing.inOut(Easing.ease) }),
+        -1,
+        true,
+      );
+    } else {
+      cancelAnimation(userScale);
+      userScale.value = withTiming(1, { duration: 150 });
+    }
+  }, [phase, userScale]);
+
+  const aiBtnStyle = useAnimatedStyle(() => ({ transform: [{ scale: aiScale.value }] }));
+  const userBtnStyle = useAnimatedStyle(() => ({ transform: [{ scale: userScale.value }] }));
+
   const startTimeRef = useRef<number>(Date.now());
   const transcriptRef = useRef<ScrollView | null>(null);
 
@@ -619,6 +657,68 @@ export default function CallScreen() {
         </ScrollView>
 
         {/* BOTTOM CONTROLS */}
+        {isRedDress ? (
+          <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
+            {/* In-body Live Captions */}
+            {messages.length > 0 && (
+              <View style={styles.liveCapCard}>
+                <Text style={styles.liveCapHeader}>LIVE CAPTIONS · CC ON</Text>
+                {messages.slice(-2).map((m, i) => (
+                  <View key={i} style={{ flexDirection: "row", marginTop: 4, gap: 8 }}>
+                    <Text style={[styles.liveCapTag, m.role === "assistant" && { color: "#A78BFA" }]}>
+                      {m.role === "assistant" ? "AI:" : "You:"}
+                    </Text>
+                    <Text style={styles.liveCapTxt} numberOfLines={2}>{m.content}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            <View style={styles.threeBtnRow}>
+              {/* AI Speaking */}
+              <Animated.View style={[aiBtnStyle, { alignItems: "center", gap: 6 }]}>
+                <View style={[styles.bigRoundBtn, { backgroundColor: "#8B5CF6" }]}>
+                  <Feather name="message-circle" size={22} color="#FFFFFF" />
+                </View>
+                <Text style={styles.bigRoundLabel}>AI Speaking</Text>
+              </Animated.View>
+
+              {/* Mute / mic (user-controlled) */}
+              <Animated.View style={[userBtnStyle, { alignItems: "center", gap: 6 }]}>
+                <Pressable
+                  onPress={() => (phase === "listening" ? stopRecordingAndSend() : startRecording())}
+                  disabled={phase !== "ready" && phase !== "listening"}
+                  style={[
+                    styles.bigRoundBtn,
+                    { backgroundColor: phase === "listening" ? "#EF4444" : "#1E293B" },
+                    phase !== "ready" && phase !== "listening" && { opacity: 0.5 },
+                  ]}
+                  testID="mic-button"
+                >
+                  <Feather name={phase === "listening" ? "square" : "mic"} size={22} color="#FFFFFF" />
+                </Pressable>
+                <Text style={styles.bigRoundLabel}>
+                  {phase === "listening" ? "Stop" : "Tap to Talk"}
+                </Text>
+              </Animated.View>
+
+              {/* End Call */}
+              <View style={{ alignItems: "center", gap: 6 }}>
+                <Pressable onPress={endCall} style={[styles.bigRoundBtn, { backgroundColor: "#EF4444" }]} testID="end-call-button">
+                  <Feather name="phone-off" size={20} color="#FFFFFF" />
+                </Pressable>
+                <Text style={styles.bigRoundLabel}>End Call</Text>
+              </View>
+            </View>
+            <Text style={styles.hint}>
+              {phase === "listening"
+                ? "Recording… tap to stop."
+                : phase === "ai_speaking"
+                  ? "Customer is speaking…"
+                  : "Tap the mic to reply."}
+            </Text>
+          </View>
+        ) : (
         <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
           <View style={styles.textRow}>
             <TextInput
@@ -672,6 +772,7 @@ export default function CallScreen() {
             {phase === "listening" ? "Tap the red button when done." : "Hold a conversation. Speak or type."}
           </Text>
         </View>
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -963,6 +1064,28 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   endBtn: { backgroundColor: colors.danger, borderColor: "transparent" },
+  // Red Dress scenario — custom 3-button bottom + live captions
+  liveCapCard: {
+    backgroundColor: "rgba(15,23,42,0.92)",
+    borderRadius: radii.input,
+    paddingHorizontal: 14, paddingVertical: 10,
+    marginBottom: spacing.md,
+    marginHorizontal: spacing.sm,
+  },
+  liveCapHeader: { color: "#94A3B8", fontSize: 10, fontWeight: "800", letterSpacing: 1.5 },
+  liveCapTag: { color: "#FFFFFF", fontSize: 12, fontWeight: "800", width: 32 },
+  liveCapTxt: { flex: 1, color: "#E2E8F0", fontSize: 13, lineHeight: 18 },
+  threeBtnRow: {
+    flexDirection: "row", justifyContent: "space-around", alignItems: "center",
+    paddingVertical: 8,
+  },
+  bigRoundBtn: {
+    width: 64, height: 64, borderRadius: 999,
+    alignItems: "center", justifyContent: "center",
+    shadowColor: "#000", shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+  },
+  bigRoundLabel: { color: colors.textPrimary, fontSize: 11, fontWeight: "700" },
   hint: { fontSize: 11, color: colors.textTertiary, textAlign: "center", marginTop: spacing.sm },
 });
 
