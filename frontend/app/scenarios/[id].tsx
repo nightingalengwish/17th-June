@@ -53,6 +53,126 @@ export default function ScenarioDetail() {
   const diff = difficultyColor(scenario.difficulty);
   const infoEntries = Object.entries(scenario.customer_info || {});
 
+  // Red Dress scenario gets a custom premium briefing UI
+  if (id === "scn-001") {
+    return (
+      <SafeAreaView style={rdBrf.safe} edges={["top"]}>
+        <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
+          {/* Top bar */}
+          <View style={rdBrf.topbar}>
+            <TouchableOpacity onPress={() => router.back()} style={rdBrf.backBtn}>
+              <Feather name="chevron-left" size={20} color="#FFFFFF" />
+            </TouchableOpacity>
+            <Text style={rdBrf.topTitle}>Scenario Briefing</Text>
+            <View style={{ width: 36 }} />
+          </View>
+
+          {/* Scenario hero card */}
+          <View style={rdBrf.hero}>
+            <Text style={rdBrf.heroEyebrow}>SCENARIO {scenario.id?.toUpperCase() || "SCN-001"}</Text>
+            <Text style={rdBrf.heroTitle}>Pre-order Query: Red Dress</Text>
+            <Text style={rdBrf.heroSub}>An Indian customer wants to order an evening gown but has questions before paying.</Text>
+            <View style={rdBrf.heroChips}>
+              <View style={rdBrf.heroChip}><Feather name="shopping-bag" size={11} color="#FFFFFF" /><Text style={rdBrf.heroChipTxt}>E-commerce</Text></View>
+              <View style={rdBrf.heroChip}><Feather name="trending-up" size={11} color="#FFFFFF" /><Text style={rdBrf.heroChipTxt}>{scenario.difficulty || "Easy"}</Text></View>
+              <View style={rdBrf.heroChip}><Feather name="clock" size={11} color="#FFFFFF" /><Text style={rdBrf.heroChipTxt}>~5 min</Text></View>
+            </View>
+          </View>
+
+          {/* Customer Details */}
+          <Text style={rdBrf.sectionTitle}>Customer Details</Text>
+          <View style={rdBrf.card}>
+            <View style={rdBrf.custHead}>
+              <View style={rdBrf.custAvatar}><Text style={rdBrf.custAvatarTxt}>PS</Text></View>
+              <View style={{ flex: 1 }}>
+                <Text style={rdBrf.custName}>Priya Sharma</Text>
+                <Text style={rdBrf.custMeta}>Premium Customer · Mumbai, MH</Text>
+              </View>
+            </View>
+            <View style={rdBrf.detailGrid}>
+              {[
+                { icon: "mail", k: "Email", v: "priya.sharma@gmail.com" },
+                { icon: "phone", k: "Phone", v: "+91 98765 43210" },
+                { icon: "map-pin", k: "Address", v: "B-1204 Oberoi Splendor, Mumbai 400063" },
+                { icon: "message-square", k: "Preferred Contact", v: "WhatsApp & Email" },
+                { icon: "user", k: "Customer Type", v: "Returning · 12 prior orders" },
+                { icon: "globe", k: "Language", v: "English (Hindi accent)" },
+              ].map((d) => (
+                <View key={d.k} style={rdBrf.detailRow}>
+                  <Feather name={d.icon as any} size={14} color="#8B5CF6" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={rdBrf.detailK}>{d.k}</Text>
+                    <Text style={rdBrf.detailV}>{d.v}</Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {/* Query + Objective */}
+          <View style={{ flexDirection: "row", paddingHorizontal: 14, gap: 10, marginTop: 8 }}>
+            <View style={[rdBrf.miniCard, { borderColor: "#FBBF24" }]}>
+              <Text style={[rdBrf.miniLabel, { color: "#92400E" }]}>CUSTOMER QUERY</Text>
+              <Text style={rdBrf.miniTxt}>Wants to confirm sizing, delivery time, and return policy before placing the order.</Text>
+            </View>
+            <View style={[rdBrf.miniCard, { borderColor: "#10B981" }]}>
+              <Text style={[rdBrf.miniLabel, { color: "#065F46" }]}>KEY OBJECTIVE</Text>
+              <Text style={rdBrf.miniTxt}>Resolve her concerns, confirm the order, and offer free delivery.</Text>
+            </View>
+          </View>
+
+          {/* Product details */}
+          <Text style={rdBrf.sectionTitle}>Product Details</Text>
+          <View style={rdBrf.card}>
+            <Text style={rdBrf.prodTitle}>Red Velvet Evening Gown</Text>
+            <Text style={rdBrf.prodSku}>SKU · VG-RED-2401</Text>
+            <View style={rdBrf.prodGrid}>
+              {[
+                { k: "Price", v: "₹ 8,499" },
+                { k: "Available Sizes", v: "XS, S, M, L, XL" },
+                { k: "Colors", v: "Crimson Red" },
+                { k: "Delivery", v: "3–5 business days" },
+                { k: "Return Policy", v: "7-day easy returns" },
+                { k: "In Stock", v: "Yes · 24 units" },
+              ].map((r) => (
+                <View key={r.k} style={rdBrf.prodRow}>
+                  <Text style={rdBrf.prodK}>{r.k}</Text>
+                  <Text style={rdBrf.prodV}>{r.v}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {/* Role pick (keep existing API) */}
+          <Text style={rdBrf.sectionTitle}>You will play</Text>
+          <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: 14 }}>
+            {(["agent", "customer"] as const).map((r) => (
+              <TouchableOpacity
+                key={r}
+                onPress={() => setRole(r)}
+                style={[rdBrf.roleChip, role === r && rdBrf.roleChipActive]}
+              >
+                <Text style={[rdBrf.roleChipTxt, role === r && { color: "#FFFFFF" }]}>
+                  {r === "agent" ? "Support Agent" : "Customer (Priya)"}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* CTA */}
+          <TouchableOpacity
+            style={rdBrf.cta}
+            onPress={() => router.push({ pathname: "/call/[id]", params: { id: scenario.id, role } })}
+            testID="start-practice-call"
+          >
+            <Feather name="phone-call" size={18} color="#FFFFFF" />
+            <Text style={rdBrf.ctaTxt}>Start Practice Call</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.topbar}>
@@ -179,6 +299,46 @@ function prettyKey(k: string) {
     .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
     .join(" ");
 }
+
+const rdBrf = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: "#FFFFFF" },
+  topbar: { flexDirection: "row", alignItems: "center", padding: 14, justifyContent: "space-between" },
+  backBtn: { width: 36, height: 36, borderRadius: 12, backgroundColor: "#8B5CF6", alignItems: "center", justifyContent: "center" },
+  topTitle: { fontSize: 16, fontWeight: "700", color: "#0F172A" },
+  hero: { backgroundColor: "#8B5CF6", margin: 14, borderRadius: 18, padding: 18, gap: 8 },
+  heroEyebrow: { fontSize: 10, fontWeight: "800", letterSpacing: 1.2, color: "#DDD6FE" },
+  heroTitle: { fontSize: 22, fontWeight: "800", color: "#FFFFFF" },
+  heroSub: { fontSize: 13, color: "#EDE9FE", lineHeight: 18 },
+  heroChips: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 },
+  heroChip: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(255,255,255,0.18)", paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
+  heroChipTxt: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  sectionTitle: { fontSize: 14, fontWeight: "800", color: "#0F172A", marginHorizontal: 14, marginTop: 14, marginBottom: 8 },
+  card: { backgroundColor: "#FFFFFF", borderRadius: 16, padding: 14, marginHorizontal: 14, borderWidth: 1, borderColor: "#EEEAF8" },
+  custHead: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12 },
+  custAvatar: { width: 44, height: 44, borderRadius: 999, backgroundColor: "#EDE9FE", alignItems: "center", justifyContent: "center" },
+  custAvatarTxt: { color: "#8B5CF6", fontWeight: "800" },
+  custName: { fontSize: 16, fontWeight: "700", color: "#0F172A" },
+  custMeta: { fontSize: 12, color: "#64748B", marginTop: 1 },
+  detailGrid: { gap: 10 },
+  detailRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  detailK: { fontSize: 10, fontWeight: "800", color: "#8B5CF6", letterSpacing: 0.8 },
+  detailV: { fontSize: 13, color: "#0F172A", marginTop: 1 },
+  miniCard: { flex: 1, backgroundColor: "#FFFFFF", borderRadius: 12, padding: 12, borderWidth: 1 },
+  miniLabel: { fontSize: 10, fontWeight: "800", letterSpacing: 1 },
+  miniTxt: { fontSize: 12, color: "#0F172A", marginTop: 4, lineHeight: 17 },
+  prodTitle: { fontSize: 16, fontWeight: "700", color: "#0F172A" },
+  prodSku: { fontSize: 11, color: "#64748B", marginTop: 2 },
+  prodGrid: { marginTop: 10, gap: 8 },
+  prodRow: { flexDirection: "row", justifyContent: "space-between" },
+  prodK: { fontSize: 12, color: "#64748B", fontWeight: "600" },
+  prodV: { fontSize: 13, color: "#0F172A", fontWeight: "700" },
+  roleChip: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: "center", borderWidth: 1, borderColor: "#EEEAF8", backgroundColor: "#FFFFFF" },
+  roleChipActive: { backgroundColor: "#8B5CF6", borderColor: "#8B5CF6" },
+  roleChipTxt: { color: "#0F172A", fontWeight: "700", fontSize: 13 },
+  cta: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: "#8B5CF6", borderRadius: 14, paddingVertical: 16, margin: 14, marginTop: 18 },
+  ctaTxt: { color: "#FFFFFF", fontWeight: "800", fontSize: 15 },
+});
+
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
