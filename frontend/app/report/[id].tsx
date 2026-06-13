@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -13,6 +13,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Svg, { Circle } from "react-native-svg";
 
 import { api } from "@/src/api";
 import { playBase64Mp3 } from "@/src/audio";
@@ -59,6 +60,13 @@ export default function ReportScreen() {
         </View>
       </SafeAreaView>
     );
+  }
+
+  // ============================================================
+  // RED-DRESS scenario gets a custom white-themed report per spec
+  // ============================================================
+  if (report.scenario_id === "scn-001") {
+    return <RedDressReport report={report} />;
   }
 
   const scoreColor = report.overall_score >= 80 ? colors.success : report.overall_score >= 60 ? colors.warning : colors.danger;
@@ -246,6 +254,545 @@ export default function ReportScreen() {
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return <Text style={styles.sectionTitle}>{children}</Text>;
 }
+
+// =============================================================
+// RED-DRESS Custom After-Call Report (white theme + tabs)
+// =============================================================
+type Seg2 = { text: string; type?: "red" | "yellow" | null; suggestion?: string };
+type AnnotatedLine2 = { original: string; segments: Seg2[] };
+type Msg2 = { role: "user" | "assistant"; content: string };
+
+function RedDressReport({ report }: { report: any }) {
+  const router = useRouter();
+  const [tab, setTab] = useState<"summary" | "transcript" | "analysis">("transcript");
+  const [showAi, setShowAi] = useState(false);
+  const [popover, setPopover] = useState<{ type: "red" | "yellow"; original: string; suggestion: string } | null>(null);
+
+  const score = Number(report.overall_score || 0);
+  const scoreColor =
+    score >= 80 ? "#10B981" : score >= 60 ? "#F59E0B" : "#EF4444";
+  const scoreLabel =
+    score >= 85 ? "Excellent" : score >= 70 ? "Good" : score >= 55 ? "Fair" : "Needs Practice";
+
+  const duration = Number(report.duration_sec || 0);
+  const durationLabel = useMemo(() => {
+    if (!duration) return "—";
+    const mm = Math.floor(duration / 60);
+    const ss = duration % 60;
+    return `${mm.toString().padStart(2, "0")}:${ss.toString().padStart(2, "0")} min`;
+  }, [duration]);
+
+  const dateLabel = useMemo(() => {
+    try {
+      const d = new Date(report.created_at);
+      return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) +
+        " • " +
+        d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    } catch {
+      return "";
+    }
+  }, [report.created_at]);
+
+  // Distribute timestamps evenly across the duration for transcript display
+  const transcript: Msg2[] = useMemo(() => report.transcript || [], [report.transcript]);
+  const annotatedLines: AnnotatedLine2[] = report.annotated_user_lines || [];
+  const lineTimestamps = useMemo(() => {
+    const total = transcript.length || 1;
+    return transcript.map((_, i) => {
+      const t = Math.round((duration * (i + 1)) / total);
+      const mm = Math.floor(t / 60);
+      const ss = t % 60;
+      return `${mm.toString().padStart(2, "0")}:${ss.toString().padStart(2, "0")}`;
+    });
+  }, [transcript, duration]);
+
+  const onShare = async () => {
+    const lines = [
+      `ENGWISH AI — After Call Report`,
+      `Scenario: ${report.scenario_title}`,
+      `Score: ${score}/100 (${scoreLabel})`,
+      report.summary ? `Summary: ${report.summary}` : "",
+    ].filter(Boolean);
+    await Share.share({ message: lines.join("\n") });
+  };
+
+  // Render a transcript line with red/yellow highlights from annotation
+  const visibleWithMeta = useMemo(() => {
+    let uIdx = 0;
+    return transcript
+      .map((m, i) => {
+        const meta = { msg: m, ts: lineTimestamps[i], userIdx: m.role === "user" ? uIdx : -1 };
+        if (m.role === "user") uIdx += 1;
+        return meta;
+      })
+      .filter((it) => (showAi ? true : it.msg.role === "user"));
+  }, [transcript, lineTimestamps, showAi]);
+
+  return (
+    <SafeAreaView style={rdr.safe} edges={["top"]}>
+      {/* Top bar */}
+      <View style={rdr.topbar}>
+        <TouchableOpacity onPress={() => router.replace("/")} style={rdr.iconBtn} testID="back-button">
+          <Feather name="arrow-left" size={18} color="#0F172A" />
+        </TouchableOpacity>
+        <View style={{ flex: 1, marginLeft: 8 }}>
+          <Text style={rdr.topTitle}>After Call Report</Text>
+          <Text style={rdr.topSub}>Review your conversation and improve</Text>
+        </View>
+        <TouchableOpacity onPress={onShare} style={rdr.shareBtn} testID="share-button">
+          <Feather name="share" size={14} color="#7C3AED" />
+          <Text style={rdr.shareBtnTxt}>Share</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={rdr.practiceBtn}
+          onPress={() => router.replace({ pathname: "/scenarios/[id]", params: { id: report.scenario_id } })}
+          testID="practice-again-button"
+        >
+          <Feather name="rotate-cw" size={14} color="#FFFFFF" />
+          <Text style={rdr.practiceBtnTxt}>Practice Again</Text>
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView contentContainerStyle={rdr.scroll}>
+        {/* HERO CARD */}
+        <View style={rdr.hero}>
+          <View style={rdr.dressBox}>
+            <Text style={rdr.dressEmoji}>👗</Text>
+          </View>
+          <View style={{ flex: 1, paddingHorizontal: 12 }}>
+            <Text style={rdr.heroTitle} numberOfLines={2}>{report.scenario_title}</Text>
+            <View style={rdr.metaRow}>
+              <View style={rdr.difficultyPill}>
+                <Text style={rdr.difficultyTxt}>Beginner</Text>
+              </View>
+              <View style={rdr.dotSep} />
+              <Feather name="calendar" size={11} color="#64748B" />
+              <Text style={rdr.metaSubtxt}>{dateLabel}</Text>
+              <View style={rdr.dotSep} />
+              <Text style={rdr.metaSubtxt}>{durationLabel}</Text>
+            </View>
+            <View style={rdr.gridStats}>
+              <Stat label="Customer" value="Priya Sharma" icon="user" />
+              <Stat label="Your Role" value="Support Agent" icon="briefcase" />
+              <Stat label="Result" value="Order Placed" icon="check-circle" valueColor="#10B981" />
+            </View>
+          </View>
+          <View style={rdr.gaugeBox}>
+            <ScoreGauge value={score} color={scoreColor} />
+            <Text style={rdr.gaugeLabel}>Overall Fluency</Text>
+            <Text style={[rdr.gaugeLabelBold, { color: scoreColor }]}>{scoreLabel}</Text>
+          </View>
+        </View>
+
+        {/* TABS */}
+        <View style={rdr.tabs}>
+          {(["summary", "transcript", "analysis"] as const).map((t) => (
+            <TouchableOpacity
+              key={t}
+              onPress={() => setTab(t)}
+              style={rdr.tabBtn}
+              testID={`tab-${t}`}
+            >
+              <Feather
+                name={t === "summary" ? "message-square" : t === "transcript" ? "file-text" : "bar-chart-2"}
+                size={14}
+                color={tab === t ? "#7C3AED" : "#64748B"}
+              />
+              <Text style={[rdr.tabTxt, tab === t && rdr.tabTxtActive]}>
+                {t === "summary" ? "Call Summary" : t === "transcript" ? "Transcript" : "Analysis"}
+              </Text>
+              {tab === t && <View style={rdr.tabUnderline} />}
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {/* TAB CONTENT */}
+        {tab === "summary" && (
+          <View style={rdr.card} testID="summary-tab">
+            <Text style={rdr.cardTitle}>Call Summary</Text>
+            {report.summary ? (
+              <Text style={rdr.summaryText}>{report.summary}</Text>
+            ) : (
+              <Text style={rdr.empty}>No summary available.</Text>
+            )}
+
+            {Array.isArray(report.strengths) && report.strengths.length > 0 && (
+              <View style={{ marginTop: 16 }}>
+                <Text style={rdr.subHead}>What You Did Well</Text>
+                {report.strengths.map((s: string, i: number) => (
+                  <View key={i} style={rdr.bulletRow}>
+                    <View style={[rdr.bulletDot, { backgroundColor: "#10B981" }]} />
+                    <Text style={rdr.bulletTxt}>{s}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {Array.isArray(report.missed_opportunities) && report.missed_opportunities.length > 0 && (
+              <View style={{ marginTop: 16 }}>
+                <Text style={rdr.subHead}>Missed Opportunities</Text>
+                {report.missed_opportunities.map((s: string, i: number) => (
+                  <View key={i} style={rdr.bulletRow}>
+                    <View style={[rdr.bulletDot, { backgroundColor: "#F59E0B" }]} />
+                    <Text style={rdr.bulletTxt}>{s}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
+
+        {tab === "transcript" && (
+          <View style={rdr.card} testID="transcript-tab">
+            <View style={rdr.transHead}>
+              <View style={{ flex: 1 }}>
+                <Text style={rdr.cardTitle}>Customer Transcript</Text>
+                <Text style={rdr.cardSub}>
+                  {showAi ? "Everything said in this call." : "Everything you said in this call."}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setShowAi((v) => !v)}
+                style={[rdr.aiToggle, showAi && rdr.aiToggleOn]}
+                testID="show-ai-toggle"
+              >
+                <Feather name="eye" size={12} color={showAi ? "#FFFFFF" : "#7C3AED"} />
+                <Text style={[rdr.aiToggleTxt, showAi && { color: "#FFFFFF" }]}>
+                  {showAi ? "Hiding AI" : "Show AI"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={rdr.legend}>
+              <View style={rdr.legendItem}>
+                <View style={[rdr.legendDot, { backgroundColor: "#FCA5A5" }]} />
+                <Text style={rdr.legendTxt}>Needs Improvement</Text>
+              </View>
+              <View style={rdr.legendItem}>
+                <View style={[rdr.legendDot, { backgroundColor: "#FCD34D" }]} />
+                <Text style={rdr.legendTxt}>Better Alternative</Text>
+              </View>
+            </View>
+
+            <View style={{ marginTop: 12, gap: 12 }}>
+              {visibleWithMeta.length === 0 ? (
+                <Text style={rdr.empty}>No transcript available.</Text>
+              ) : (
+                visibleWithMeta.map((it, i) => {
+                  const isUser = it.msg.role === "user";
+                  const segs: Seg2[] = isUser
+                    ? (annotatedLines[it.userIdx]?.segments?.length
+                        ? annotatedLines[it.userIdx].segments
+                        : [{ text: it.msg.content, type: null }])
+                    : [{ text: it.msg.content, type: null }];
+                  return (
+                    <View key={i} style={rdr.lineRow}>
+                      <View style={rdr.lineIcon}>
+                        <Feather name={isUser ? "user" : "headphones"} size={11} color="#64748B" />
+                      </View>
+                      <Text style={rdr.lineTs}>{it.ts}</Text>
+                      <Text style={rdr.lineBody}>
+                        {!isUser && <Text style={rdr.aiTag}>AI: </Text>}
+                        {segs.map((seg, si) => {
+                          const isErr = seg.type === "red" || seg.type === "yellow";
+                          if (!isErr) {
+                            return (
+                              <Text key={si} style={rdr.lineText}>
+                                {seg.text}
+                              </Text>
+                            );
+                          }
+                          return (
+                            <Text
+                              key={si}
+                              style={[rdr.lineText, seg.type === "red" ? rdr.hlRed : rdr.hlYellow]}
+                              onPress={() =>
+                                seg.suggestion &&
+                                setPopover({ type: seg.type as any, original: seg.text, suggestion: seg.suggestion })
+                              }
+                            >
+                              {seg.text}
+                            </Text>
+                          );
+                        })}
+                      </Text>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+
+            <View style={rdr.footerHint}>
+              <Feather name="info" size={12} color="#94A3B8" />
+              <Text style={rdr.footerHintTxt}>
+                Tap on highlighted words or sentences to see better alternatives.
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {tab === "analysis" && (
+          <View style={rdr.card} testID="analysis-tab">
+            <Text style={rdr.cardTitle}>Skill Breakdown</Text>
+            <Text style={rdr.cardSub}>How you performed across the six fluency dimensions.</Text>
+            <View style={{ marginTop: 14, gap: 14 }}>
+              {CATS.map((cat) => {
+                const v = Number(report.scores?.[cat] ?? 0);
+                const c = v >= 80 ? "#10B981" : v >= 60 ? "#F59E0B" : "#EF4444";
+                return (
+                  <View key={cat}>
+                    <View style={rdr.scoreTop}>
+                      <Text style={rdr.scoreLbl}>{CAT_LABELS[cat]}</Text>
+                      <Text style={[rdr.scoreVal, { color: c }]}>{v}</Text>
+                    </View>
+                    <View style={rdr.barTrack}>
+                      <View style={[rdr.barFill, { width: `${Math.min(100, Math.max(0, v))}%`, backgroundColor: c }]} />
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        <View style={{ height: 32 }} />
+      </ScrollView>
+
+      {/* BETTER PHRASE POPOVER */}
+      <Modal visible={!!popover} transparent animationType="fade" onRequestClose={() => setPopover(null)}>
+        <Pressable style={rdr.popBackdrop} onPress={() => setPopover(null)}>
+          <Pressable style={rdr.popCard} onPress={(e) => e.stopPropagation()}>
+            <View style={rdr.popHead}>
+              <View style={rdr.popIcon}>
+                <Feather name="zap" size={14} color="#F59E0B" />
+              </View>
+              <Text style={rdr.popTitle}>Better Phrase</Text>
+            </View>
+            <Text style={rdr.popOriginal}>&ldquo;{popover?.original}&rdquo;</Text>
+            <View style={rdr.popArrow}>
+              <Feather name="arrow-down" size={14} color="#94A3B8" />
+            </View>
+            <Text style={rdr.popSuggestion}>&ldquo;{popover?.suggestion}&rdquo;</Text>
+            {popover?.type === "yellow" && (
+              <>
+                <Text style={rdr.popWhy}>Why?</Text>
+                <Text style={rdr.popWhyTxt}>This sounds more natural and polite for a customer-facing call.</Text>
+              </>
+            )}
+            {popover?.type === "red" && (
+              <>
+                <Text style={rdr.popWhy}>Why?</Text>
+                <Text style={rdr.popWhyTxt}>This is grammatically incorrect — use the corrected version above.</Text>
+              </>
+            )}
+            <TouchableOpacity onPress={() => setPopover(null)} style={rdr.popClose}>
+              <Text style={rdr.popCloseTxt}>Got it</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+function Stat({ label, value, icon, valueColor }: { label: string; value: string; icon: any; valueColor?: string }) {
+  return (
+    <View style={rdr.statBox}>
+      <View style={rdr.statHeadRow}>
+        <Feather name={icon} size={11} color="#94A3B8" />
+        <Text style={rdr.statLbl}>{label}</Text>
+      </View>
+      <Text style={[rdr.statVal, valueColor && { color: valueColor }]} numberOfLines={1}>{value}</Text>
+    </View>
+  );
+}
+
+function ScoreGauge({ value, color }: { value: number; color: string }) {
+  const size = 88;
+  const stroke = 9;
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const sweep = Math.PI * 1.5; // 270° arc
+  const arcLen = (circumference * 3) / 4;
+  const progress = Math.min(100, Math.max(0, value)) / 100;
+  const dash = arcLen * progress;
+  return (
+    <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
+      <Svg width={size} height={size} style={{ transform: [{ rotate: "135deg" }] }}>
+        <Circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          stroke="#E2E8F0"
+          strokeWidth={stroke}
+          fill="none"
+          strokeLinecap="round"
+          strokeDasharray={`${arcLen} ${circumference}`}
+        />
+        <Circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          stroke={color}
+          strokeWidth={stroke}
+          fill="none"
+          strokeLinecap="round"
+          strokeDasharray={`${dash} ${circumference}`}
+        />
+      </Svg>
+      <View style={{ position: "absolute", alignItems: "center" }}>
+        <Text style={{ fontSize: 24, fontWeight: "800", color: "#0F172A" }}>{Math.round(value)}</Text>
+        <Text style={{ fontSize: 10, color: "#94A3B8", fontWeight: "600" }}>/ 100</Text>
+      </View>
+    </View>
+  );
+}
+
+const rdr = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: "#F8FAFC" },
+  topbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    backgroundColor: "#FFFFFF",
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E8F0",
+    gap: 8,
+  },
+  iconBtn: {
+    width: 36, height: 36, borderRadius: 10,
+    backgroundColor: "#F1F5F9", alignItems: "center", justifyContent: "center",
+  },
+  topTitle: { fontSize: 16, fontWeight: "800", color: "#0F172A" },
+  topSub: { fontSize: 11, color: "#64748B", marginTop: 1 },
+  shareBtn: {
+    flexDirection: "row", alignItems: "center", gap: 5,
+    borderWidth: 1, borderColor: "#C4B5FD",
+    paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8,
+  },
+  shareBtnTxt: { color: "#7C3AED", fontSize: 12, fontWeight: "700" },
+  practiceBtn: {
+    flexDirection: "row", alignItems: "center", gap: 5,
+    backgroundColor: "#7C3AED",
+    paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8,
+  },
+  practiceBtnTxt: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
+
+  scroll: { padding: 14, gap: 14 },
+
+  // HERO
+  hero: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  dressBox: {
+    width: 72, height: 72, borderRadius: 12,
+    backgroundColor: "#FEE2E2", alignItems: "center", justifyContent: "center",
+  },
+  dressEmoji: { fontSize: 38 },
+  heroTitle: { fontSize: 17, fontWeight: "800", color: "#0F172A" },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6, flexWrap: "wrap" },
+  difficultyPill: { backgroundColor: "#DCFCE7", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
+  difficultyTxt: { color: "#15803D", fontSize: 10, fontWeight: "800", letterSpacing: 0.3 },
+  dotSep: { width: 3, height: 3, borderRadius: 999, backgroundColor: "#CBD5E1" },
+  metaSubtxt: { color: "#64748B", fontSize: 11, fontWeight: "500" },
+  gridStats: { flexDirection: "row", marginTop: 10, gap: 10, flexWrap: "wrap" },
+  statBox: { flexBasis: "30%", flexGrow: 1, minWidth: 90, gap: 2 },
+  statHeadRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  statLbl: { color: "#94A3B8", fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.4 },
+  statVal: { color: "#0F172A", fontSize: 13, fontWeight: "700" },
+  gaugeBox: { alignItems: "center", justifyContent: "center", gap: 2, minWidth: 90 },
+  gaugeLabel: { fontSize: 10, color: "#64748B", marginTop: 4, fontWeight: "600" },
+  gaugeLabelBold: { fontSize: 12, fontWeight: "800" },
+
+  // TABS
+  tabs: {
+    flexDirection: "row",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  tabBtn: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 11, gap: 4, flexDirection: "row" },
+  tabTxt: { color: "#64748B", fontSize: 12, fontWeight: "700" },
+  tabTxtActive: { color: "#7C3AED" },
+  tabUnderline: { position: "absolute", bottom: 2, left: "20%", right: "20%", height: 2, backgroundColor: "#7C3AED", borderRadius: 2 },
+
+  // CARDS
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  cardTitle: { fontSize: 16, fontWeight: "800", color: "#0F172A" },
+  cardSub: { fontSize: 12, color: "#64748B", marginTop: 2 },
+  summaryText: { fontSize: 14, color: "#334155", lineHeight: 21, marginTop: 10 },
+  subHead: { fontSize: 11, color: "#475569", fontWeight: "800", letterSpacing: 0.6, textTransform: "uppercase", marginBottom: 8 },
+  bulletRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 4 },
+  bulletDot: { width: 7, height: 7, borderRadius: 999, marginTop: 7 },
+  bulletTxt: { color: "#334155", fontSize: 13, lineHeight: 19, flex: 1 },
+  empty: { color: "#94A3B8", fontSize: 13, fontStyle: "italic", marginTop: 8 },
+
+  // TRANSCRIPT
+  transHead: { flexDirection: "row", alignItems: "center", gap: 10 },
+  aiToggle: {
+    flexDirection: "row", alignItems: "center", gap: 4,
+    borderWidth: 1, borderColor: "#C4B5FD",
+    paddingHorizontal: 9, paddingVertical: 6, borderRadius: 8,
+  },
+  aiToggleOn: { backgroundColor: "#7C3AED", borderColor: "#7C3AED" },
+  aiToggleTxt: { color: "#7C3AED", fontSize: 11, fontWeight: "700" },
+  legend: { flexDirection: "row", gap: 14, marginTop: 10 },
+  legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
+  legendDot: { width: 8, height: 8, borderRadius: 999 },
+  legendTxt: { color: "#64748B", fontSize: 11, fontWeight: "600" },
+  lineRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  lineIcon: {
+    width: 22, height: 22, borderRadius: 999,
+    backgroundColor: "#F1F5F9", alignItems: "center", justifyContent: "center", marginTop: 1,
+  },
+  lineTs: { color: "#94A3B8", fontSize: 11, fontWeight: "700", minWidth: 38, marginTop: 3 },
+  lineBody: { flex: 1 },
+  lineText: { color: "#0F172A", fontSize: 14, lineHeight: 21 },
+  aiTag: { color: "#7C3AED", fontWeight: "800", fontSize: 12 },
+  hlRed: { backgroundColor: "#FECACA", color: "#7F1D1D", borderRadius: 4 },
+  hlYellow: { backgroundColor: "#FEF3C7", color: "#92400E", borderRadius: 4 },
+  footerHint: {
+    flexDirection: "row", alignItems: "center", gap: 6,
+    marginTop: 14, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#F1F5F9",
+  },
+  footerHintTxt: { color: "#94A3B8", fontSize: 11, flex: 1 },
+
+  // ANALYSIS
+  scoreTop: { flexDirection: "row", justifyContent: "space-between", marginBottom: 5 },
+  scoreLbl: { color: "#0F172A", fontSize: 13, fontWeight: "700" },
+  scoreVal: { fontSize: 13, fontWeight: "800" },
+  barTrack: { height: 7, backgroundColor: "#F1F5F9", borderRadius: 999, overflow: "hidden" },
+  barFill: { height: 7, borderRadius: 999 },
+
+  // POPOVER
+  popBackdrop: { flex: 1, backgroundColor: "rgba(15,23,42,0.5)", alignItems: "center", justifyContent: "center", padding: 16 },
+  popCard: { width: "100%", maxWidth: 320, backgroundColor: "#FFFFFF", borderRadius: 16, padding: 16 },
+  popHead: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 },
+  popIcon: { width: 26, height: 26, borderRadius: 999, backgroundColor: "#FEF3C7", alignItems: "center", justifyContent: "center" },
+  popTitle: { fontSize: 15, fontWeight: "800", color: "#0F172A" },
+  popOriginal: { fontSize: 13, color: "#94A3B8", textAlign: "center", textDecorationLine: "line-through" },
+  popArrow: { alignItems: "center", marginVertical: 4 },
+  popSuggestion: { fontSize: 15, color: "#10B981", textAlign: "center", fontWeight: "700" },
+  popWhy: { fontSize: 11, color: "#475569", fontWeight: "800", marginTop: 12 },
+  popWhyTxt: { fontSize: 12, color: "#64748B", marginTop: 3, lineHeight: 18 },
+  popClose: { marginTop: 14, alignSelf: "flex-end" },
+  popCloseTxt: { color: "#7C3AED", fontWeight: "800", fontSize: 13 },
+});
 
 // =============== Interactive Transcript ==================
 type Seg = { text: string; type?: "red" | "yellow" | null; suggestion?: string };
