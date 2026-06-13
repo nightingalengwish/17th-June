@@ -228,6 +228,7 @@ export default function CallScreen() {
   const stopRecordingAndSend = useCallback(async () => {
     if (phase !== "listening") return;
     setPhase("thinking");
+    let phaseReset = false;
     try {
       await audioRecorder.stop();
       await setNativePlaybackMode();
@@ -251,14 +252,21 @@ export default function CallScreen() {
       }
       setPhase("ai_speaking");
       if (!muted && resp.ai_audio_b64) {
-        await playBase64Mp3(resp.ai_audio_b64);
+        // Don't let a stuck audio call lock the UI — race with a hard 12s cap
+        await Promise.race([
+          playBase64Mp3(resp.ai_audio_b64),
+          new Promise((res) => setTimeout(res, 12000)),
+        ]);
       }
-      setPhase("ready");
     } catch (e: any) {
       console.warn("Turn failed", e?.message);
       Alert.alert("Couldn't send your voice", e?.message || "Try again, or use the text input below.");
+    } finally {
+      // ALWAYS reset to ready so the mic button never gets permanently disabled
       setPhase("ready");
+      phaseReset = true;
     }
+    if (!phaseReset) setPhase("ready"); // double-safety
   }, [audioRecorder, muted, phase, sessionId]);
 
   // Unified utterance processor: takes raw audio b64 + format and runs a full turn.
@@ -380,12 +388,15 @@ export default function CallScreen() {
       }
       setPhase("ai_speaking");
       if (!muted && resp.ai_audio_b64) {
-        await playBase64Mp3(resp.ai_audio_b64);
+        await Promise.race([
+          playBase64Mp3(resp.ai_audio_b64),
+          new Promise((res) => setTimeout(res, 12000)),
+        ]);
       }
-      setPhase("ready");
     } catch (e: any) {
       console.warn("Text turn failed", e?.message);
       Alert.alert("Couldn't send", e?.message || "Try again");
+    } finally {
       setPhase("ready");
     }
   }, [muted, sessionId, textInput]);

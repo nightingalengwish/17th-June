@@ -108,13 +108,59 @@ export async function playBase64Mp3(b64: string): Promise<void> {
       encoding: FileSystem.EncodingType?.Base64 ?? "base64",
     });
 
+    // CRITICAL: Release the previous player BEFORE creating a new one.
+    // expo-audio holds an iOS audio session per player; failing to release
+    // causes recording to silently fail after a few turns.
     try {
-      nativePlayer?.remove?.();
+      if (nativePlayer) {
+        try { nativePlayer.pause?.(); } catch {}
+        try { nativePlayer.remove?.(); } catch {}
+      }
     } catch {}
-    nativePlayer = createAudioPlayer({ uri: path });
-    nativePlayer.volume = 1.0;
-    nativePlayer.play();
+    nativePlayer = null;
+
+    const player = createAudioPlayer({ uri: path });
+    nativePlayer = player;
+    player.volume = 1.0;
+    player.play();
+
+    // Auto-release the player when playback finishes so the audio session
+    // is freed before the next record attempt.
+    try {
+      const off = player.addListener?.("playbackStatusUpdate", (s: any) => {
+        if (s?.didJustFinish) {
+          try { off?.remove?.(); } catch {}
+          try { player.remove?.(); } catch {}
+          if (nativePlayer === player) nativePlayer = null;
+        }
+      });
+    } catch {}
   } catch (e: any) {
     console.warn("Native audio play failed:", e?.message || e);
   }
+}
+
+// Public helper — call this before starting a fresh recording to make sure
+// any lingering native audio player has fully released the iOS audio session.
+export async function releaseAudioPlayer() {
+  if (Platform.OS === "web") {
+    try {
+      if (webAudio) {
+        try { webAudio.pause(); } catch {}
+        webAudio = null;
+      }
+      if (webObjectUrl) {
+        try { URL.revokeObjectURL(webObjectUrl); } catch {}
+        webObjectUrl = null;
+      }
+    } catch {}
+    return;
+  }
+  try {
+    if (nativePlayer) {
+      try { nativePlayer.pause?.(); } catch {}
+      try { nativePlayer.remove?.(); } catch {}
+    }
+    nativePlayer = null;
+  } catch {}
 }

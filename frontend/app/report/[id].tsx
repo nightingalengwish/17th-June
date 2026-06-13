@@ -264,8 +264,7 @@ type Msg2 = { role: "user" | "assistant"; content: string };
 
 function RedDressReport({ report }: { report: any }) {
   const router = useRouter();
-  const [tab, setTab] = useState<"summary" | "transcript" | "analysis">("transcript");
-  const [showAi, setShowAi] = useState(false);
+  const [tab, setTab] = useState<"summary" | "transcript" | "analysis" | "tips">("transcript");
   const [popover, setPopover] = useState<{ type: "red" | "yellow"; original: string; suggestion: string } | null>(null);
 
   const score = Number(report.overall_score || 0);
@@ -316,45 +315,49 @@ function RedDressReport({ report }: { report: any }) {
     await Share.share({ message: lines.join("\n") });
   };
 
-  // Render a transcript line with red/yellow highlights from annotation
+  // Map each user-only line back to its original transcript index for timestamps
   const visibleWithMeta = useMemo(() => {
     let uIdx = 0;
-    return transcript
-      .map((m, i) => {
-        const meta = { msg: m, ts: lineTimestamps[i], userIdx: m.role === "user" ? uIdx : -1 };
-        if (m.role === "user") uIdx += 1;
-        return meta;
-      })
-      .filter((it) => (showAi ? true : it.msg.role === "user"));
-  }, [transcript, lineTimestamps, showAi]);
+    const result: { msg: Msg2; ts: string; userIdx: number }[] = [];
+    transcript.forEach((m, i) => {
+      if (m.role === "user") {
+        result.push({ msg: m, ts: lineTimestamps[i], userIdx: uIdx });
+        uIdx += 1;
+      }
+    });
+    return result;
+  }, [transcript, lineTimestamps]);
+
+  // Performance Overview — 5 user-friendly metrics (mapped from backend scores)
+  const perfMetrics = [
+    { key: "fluency", label: "Fluency", icon: "message-circle" as const },
+    { key: "grammar", label: "Grammar", icon: "edit-3" as const },
+    { key: "communication", label: "Vocabulary", icon: "book-open" as const },
+    { key: "listening", label: "Pronunciation", icon: "mic" as const },
+    { key: "confidence", label: "Confidence", icon: "smile" as const },
+  ];
+
+  // Build "useful" tips — only show items tied to user's actual speech
+  const vocabUpgrades = Array.isArray(report.vocab_upgrades) ? report.vocab_upgrades : [];
+  const mistakes = Array.isArray(report.mistakes) ? report.mistakes : [];
+  const missed = Array.isArray(report.missed_opportunities) ? report.missed_opportunities : [];
+  const tipsAvailable = vocabUpgrades.length > 0 || mistakes.length > 0 || missed.length > 0;
 
   return (
     <SafeAreaView style={rdr.safe} edges={["top"]}>
-      {/* Top bar */}
+      {/* Top bar — minimal: back · centered title · share icon */}
       <View style={rdr.topbar}>
         <TouchableOpacity onPress={() => router.replace("/")} style={rdr.iconBtn} testID="back-button">
           <Feather name="arrow-left" size={18} color="#0F172A" />
         </TouchableOpacity>
-        <View style={{ flex: 1, marginLeft: 8 }}>
-          <Text style={rdr.topTitle}>After Call Report</Text>
-          <Text style={rdr.topSub}>Review your conversation and improve</Text>
-        </View>
-        <TouchableOpacity onPress={onShare} style={rdr.shareBtn} testID="share-button">
-          <Feather name="share" size={14} color="#7C3AED" />
-          <Text style={rdr.shareBtnTxt}>Share</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={rdr.practiceBtn}
-          onPress={() => router.replace({ pathname: "/scenarios/[id]", params: { id: report.scenario_id } })}
-          testID="practice-again-button"
-        >
-          <Feather name="rotate-cw" size={14} color="#FFFFFF" />
-          <Text style={rdr.practiceBtnTxt}>Practice Again</Text>
+        <Text style={rdr.topTitleCenter}>After Call Report</Text>
+        <TouchableOpacity onPress={onShare} style={rdr.iconBtn} testID="share-button">
+          <Feather name="share" size={16} color="#0F172A" />
         </TouchableOpacity>
       </View>
 
       <ScrollView contentContainerStyle={rdr.scroll}>
-        {/* HERO CARD */}
+        {/* HERO CARD — image, title, date · time · duration, big gauge */}
         <View style={rdr.hero}>
           <View style={rdr.dressBox}>
             <Text style={rdr.dressEmoji}>👗</Text>
@@ -362,19 +365,10 @@ function RedDressReport({ report }: { report: any }) {
           <View style={{ flex: 1, paddingHorizontal: 12 }}>
             <Text style={rdr.heroTitle} numberOfLines={2}>{report.scenario_title}</Text>
             <View style={rdr.metaRow}>
-              <View style={rdr.difficultyPill}>
-                <Text style={rdr.difficultyTxt}>Beginner</Text>
-              </View>
-              <View style={rdr.dotSep} />
               <Feather name="calendar" size={11} color="#64748B" />
               <Text style={rdr.metaSubtxt}>{dateLabel}</Text>
               <View style={rdr.dotSep} />
               <Text style={rdr.metaSubtxt}>{durationLabel}</Text>
-            </View>
-            <View style={rdr.gridStats}>
-              <Stat label="Customer" value="Priya Sharma" icon="user" />
-              <Stat label="Your Role" value="Support Agent" icon="briefcase" />
-              <Stat label="Result" value="Order Placed" icon="check-circle" valueColor="#10B981" />
             </View>
           </View>
           <View style={rdr.gaugeBox}>
@@ -384,9 +378,9 @@ function RedDressReport({ report }: { report: any }) {
           </View>
         </View>
 
-        {/* TABS */}
+        {/* TABS — Summary | Transcript | Analysis | Tips */}
         <View style={rdr.tabs}>
-          {(["summary", "transcript", "analysis"] as const).map((t) => (
+          {(["summary", "transcript", "analysis", "tips"] as const).map((t) => (
             <TouchableOpacity
               key={t}
               onPress={() => setTab(t)}
@@ -394,12 +388,19 @@ function RedDressReport({ report }: { report: any }) {
               testID={`tab-${t}`}
             >
               <Feather
-                name={t === "summary" ? "message-square" : t === "transcript" ? "file-text" : "bar-chart-2"}
-                size={14}
+                name={
+                  t === "summary" ? "message-square" :
+                  t === "transcript" ? "file-text" :
+                  t === "analysis" ? "bar-chart-2" :
+                  "star"
+                }
+                size={13}
                 color={tab === t ? "#7C3AED" : "#64748B"}
               />
               <Text style={[rdr.tabTxt, tab === t && rdr.tabTxtActive]}>
-                {t === "summary" ? "Call Summary" : t === "transcript" ? "Transcript" : "Analysis"}
+                {t === "summary" ? "Summary" :
+                 t === "transcript" ? "Transcript" :
+                 t === "analysis" ? "Analysis" : "Tips"}
               </Text>
               {tab === t && <View style={rdr.tabUnderline} />}
             </TouchableOpacity>
@@ -447,52 +448,35 @@ function RedDressReport({ report }: { report: any }) {
             <View style={rdr.transHead}>
               <View style={{ flex: 1 }}>
                 <Text style={rdr.cardTitle}>Customer Transcript</Text>
-                <Text style={rdr.cardSub}>
-                  {showAi ? "Everything said in this call." : "Everything you said in this call."}
-                </Text>
+                <Text style={rdr.cardSub}>Everything you said in this call.</Text>
               </View>
-              <TouchableOpacity
-                onPress={() => setShowAi((v) => !v)}
-                style={[rdr.aiToggle, showAi && rdr.aiToggleOn]}
-                testID="show-ai-toggle"
-              >
-                <Feather name="eye" size={12} color={showAi ? "#FFFFFF" : "#7C3AED"} />
-                <Text style={[rdr.aiToggleTxt, showAi && { color: "#FFFFFF" }]}>
-                  {showAi ? "Hiding AI" : "Show AI"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={rdr.legend}>
-              <View style={rdr.legendItem}>
-                <View style={[rdr.legendDot, { backgroundColor: "#FCA5A5" }]} />
-                <Text style={rdr.legendTxt}>Needs Improvement</Text>
-              </View>
-              <View style={rdr.legendItem}>
-                <View style={[rdr.legendDot, { backgroundColor: "#FCD34D" }]} />
-                <Text style={rdr.legendTxt}>Better Alternative</Text>
+              <View style={rdr.legend}>
+                <View style={rdr.legendItem}>
+                  <View style={[rdr.legendDot, { backgroundColor: "#FCA5A5" }]} />
+                  <Text style={rdr.legendTxt}>Needs Improvement</Text>
+                </View>
+                <View style={rdr.legendItem}>
+                  <View style={[rdr.legendDot, { backgroundColor: "#FCD34D" }]} />
+                  <Text style={rdr.legendTxt}>Better Alternative</Text>
+                </View>
               </View>
             </View>
 
-            <View style={{ marginTop: 12, gap: 12 }}>
+            <View style={{ marginTop: 14, gap: 12 }}>
               {visibleWithMeta.length === 0 ? (
                 <Text style={rdr.empty}>No transcript available.</Text>
               ) : (
                 visibleWithMeta.map((it, i) => {
-                  const isUser = it.msg.role === "user";
-                  const segs: Seg2[] = isUser
-                    ? (annotatedLines[it.userIdx]?.segments?.length
-                        ? annotatedLines[it.userIdx].segments
-                        : [{ text: it.msg.content, type: null }])
+                  const segs: Seg2[] = annotatedLines[it.userIdx]?.segments?.length
+                    ? annotatedLines[it.userIdx].segments
                     : [{ text: it.msg.content, type: null }];
                   return (
                     <View key={i} style={rdr.lineRow}>
                       <View style={rdr.lineIcon}>
-                        <Feather name={isUser ? "user" : "headphones"} size={11} color="#64748B" />
+                        <Feather name="user" size={11} color="#64748B" />
                       </View>
                       <Text style={rdr.lineTs}>{it.ts}</Text>
                       <Text style={rdr.lineBody}>
-                        {!isUser && <Text style={rdr.aiTag}>AI: </Text>}
                         {segs.map((seg, si) => {
                           const isErr = seg.type === "red" || seg.type === "yellow";
                           if (!isErr) {
@@ -525,7 +509,7 @@ function RedDressReport({ report }: { report: any }) {
             <View style={rdr.footerHint}>
               <Feather name="info" size={12} color="#94A3B8" />
               <Text style={rdr.footerHintTxt}>
-                Tap on highlighted words or sentences to see better alternatives.
+                Tap highlighted words to see better alternatives.
               </Text>
             </View>
           </View>
@@ -555,7 +539,105 @@ function RedDressReport({ report }: { report: any }) {
           </View>
         )}
 
-        <View style={{ height: 32 }} />
+        {tab === "tips" && (
+          <View style={rdr.card} testID="tips-tab">
+            <Text style={rdr.cardTitle}>Improvement Suggestions</Text>
+            <Text style={rdr.cardSub}>Specific things to try based on what you actually said.</Text>
+
+            {!tipsAvailable ? (
+              <View style={{ alignItems: "center", paddingVertical: 28 }}>
+                <Feather name="check-circle" size={28} color="#10B981" />
+                <Text style={[rdr.empty, { textAlign: "center", marginTop: 8 }]}>
+                  Great call — no specific corrections needed.
+                </Text>
+              </View>
+            ) : (
+              <View style={{ marginTop: 12, gap: 12 }}>
+                {vocabUpgrades.length > 0 && (
+                  <View>
+                    <Text style={rdr.subHead}>Phrasing Upgrades</Text>
+                    <View style={{ gap: 8 }}>
+                      {vocabUpgrades.map((v: any, i: number) => (
+                        <View key={`v${i}`} style={rdr.upgradeRow}>
+                          <Text style={rdr.upgradeFrom}>{v.original}</Text>
+                          <Feather name="arrow-right" size={12} color="#94A3B8" />
+                          <Text style={rdr.upgradeTo}>{v.upgrade}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                )}
+
+                {mistakes.length > 0 && (
+                  <View style={{ marginTop: 8 }}>
+                    <Text style={rdr.subHead}>Corrections</Text>
+                    <View style={{ gap: 8 }}>
+                      {mistakes.map((m: any, i: number) => (
+                        <View key={`m${i}`} style={rdr.tipCard}>
+                          <View style={rdr.tipHeadRow}>
+                            <View style={rdr.tipCatPill}>
+                              <Text style={rdr.tipCatTxt}>{m.category || "Tip"}</Text>
+                            </View>
+                          </View>
+                          <Text style={rdr.tipOrig}>“{m.phrase}”</Text>
+                          {m.issue ? <Text style={rdr.tipIssue}>{m.issue}</Text> : null}
+                          {m.suggestion ? (
+                            <View style={rdr.tipFix}>
+                              <Feather name="arrow-down" size={12} color="#10B981" />
+                              <Text style={rdr.tipFixTxt}>“{m.suggestion}”</Text>
+                            </View>
+                          ) : null}
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                )}
+
+                {missed.length > 0 && (
+                  <View style={{ marginTop: 8 }}>
+                    <Text style={rdr.subHead}>Try Next Time</Text>
+                    {missed.map((s: string, i: number) => (
+                      <View key={`o${i}`} style={rdr.bulletRow}>
+                        <View style={[rdr.bulletDot, { backgroundColor: "#F59E0B" }]} />
+                        <Text style={rdr.bulletTxt}>{s}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+        )}
+
+        {/* PERFORMANCE OVERVIEW — always visible footer card */}
+        <View style={rdr.card}>
+          <Text style={rdr.cardTitle}>Performance Overview</Text>
+          <View style={rdr.perfRow}>
+            {perfMetrics.map((m) => {
+              const v = Number(report.scores?.[m.key] ?? 0);
+              const c = v >= 80 ? "#10B981" : v >= 60 ? "#F59E0B" : "#EF4444";
+              return (
+                <View key={m.key} style={rdr.perfCell}>
+                  <Feather name={m.icon} size={20} color={c} />
+                  <Text style={rdr.perfLbl}>{m.label}</Text>
+                  <Text style={[rdr.perfVal, { color: c }]}>{v}/100</Text>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* PRACTICE AGAIN — big outlined button at the very bottom */}
+        <TouchableOpacity
+          onPress={() => router.replace({ pathname: "/scenarios/[id]", params: { id: report.scenario_id } })}
+          style={rdr.bigPracticeBtn}
+          testID="practice-again-button"
+        >
+          <Feather name="rotate-cw" size={16} color="#7C3AED" />
+          <Text style={rdr.bigPracticeTxt}>Practice Again</Text>
+        </TouchableOpacity>
+
+        <View style={{ height: 24 }} />
       </ScrollView>
 
       {/* BETTER PHRASE POPOVER */}
@@ -564,7 +646,7 @@ function RedDressReport({ report }: { report: any }) {
           <Pressable style={rdr.popCard} onPress={(e) => e.stopPropagation()}>
             <View style={rdr.popHead}>
               <View style={rdr.popIcon}>
-                <Feather name="zap" size={14} color="#F59E0B" />
+                <Feather name="star" size={14} color="#7C3AED" />
               </View>
               <Text style={rdr.popTitle}>Better Phrase</Text>
             </View>
@@ -576,7 +658,7 @@ function RedDressReport({ report }: { report: any }) {
             {popover?.type === "yellow" && (
               <>
                 <Text style={rdr.popWhy}>Why?</Text>
-                <Text style={rdr.popWhyTxt}>This sounds more natural and polite for a customer-facing call.</Text>
+                <Text style={rdr.popWhyTxt}>This sounds more natural and polite.</Text>
               </>
             )}
             {popover?.type === "red" && (
@@ -665,6 +747,7 @@ const rdr = StyleSheet.create({
     backgroundColor: "#F1F5F9", alignItems: "center", justifyContent: "center",
   },
   topTitle: { fontSize: 16, fontWeight: "800", color: "#0F172A" },
+  topTitleCenter: { flex: 1, textAlign: "center", fontSize: 16, fontWeight: "800", color: "#7C3AED" },
   topSub: { fontSize: 11, color: "#64748B", marginTop: 1 },
   shareBtn: {
     flexDirection: "row", alignItems: "center", gap: 5,
@@ -792,6 +875,41 @@ const rdr = StyleSheet.create({
   popWhyTxt: { fontSize: 12, color: "#64748B", marginTop: 3, lineHeight: 18 },
   popClose: { marginTop: 14, alignSelf: "flex-end" },
   popCloseTxt: { color: "#7C3AED", fontWeight: "800", fontSize: 13 },
+
+  // TIPS TAB
+  upgradeRow: {
+    flexDirection: "row", alignItems: "center", gap: 8,
+    backgroundColor: "#F8FAFC", borderWidth: 1, borderColor: "#E2E8F0",
+    paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10,
+  },
+  upgradeFrom: { color: "#64748B", fontSize: 13, textDecorationLine: "line-through" },
+  upgradeTo: { color: "#0F172A", fontSize: 13, fontWeight: "700", flex: 1 },
+  tipCard: {
+    backgroundColor: "#F8FAFC", borderWidth: 1, borderColor: "#E2E8F0",
+    padding: 12, borderRadius: 10, gap: 6,
+  },
+  tipHeadRow: { flexDirection: "row" },
+  tipCatPill: { backgroundColor: "#FEF3C7", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, alignSelf: "flex-start" },
+  tipCatTxt: { color: "#92400E", fontSize: 10, fontWeight: "800", letterSpacing: 0.3 },
+  tipOrig: { color: "#334155", fontSize: 13, fontStyle: "italic" },
+  tipIssue: { color: "#64748B", fontSize: 12, lineHeight: 18 },
+  tipFix: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 },
+  tipFixTxt: { color: "#047857", fontSize: 13, fontWeight: "700", flex: 1 },
+
+  // PERFORMANCE OVERVIEW (footer card)
+  perfRow: { flexDirection: "row", marginTop: 14, justifyContent: "space-between", gap: 4 },
+  perfCell: { flex: 1, alignItems: "center", gap: 4 },
+  perfLbl: { color: "#64748B", fontSize: 11, fontWeight: "600", textAlign: "center" },
+  perfVal: { fontSize: 13, fontWeight: "800" },
+
+  // BIG PRACTICE AGAIN BOTTOM BUTTON
+  bigPracticeBtn: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
+    borderWidth: 1.5, borderColor: "#7C3AED",
+    backgroundColor: "#FFFFFF",
+    paddingVertical: 16, borderRadius: 12,
+  },
+  bigPracticeTxt: { color: "#7C3AED", fontSize: 15, fontWeight: "800" },
 });
 
 // =============== Interactive Transcript ==================
