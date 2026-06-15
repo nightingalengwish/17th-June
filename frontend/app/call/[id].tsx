@@ -486,7 +486,7 @@ export default function CallScreen() {
     const allEntries = Object.entries(ci);
 
     return (
-      <SafeAreaView style={rdStyles.safe} edges={["top"]}>
+      <SafeAreaView style={rdStyles.safe} edges={["top", "bottom"]}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           {/* Top bar */}
           <View style={rdStyles.topbar}>
@@ -630,7 +630,7 @@ export default function CallScreen() {
             </View>
           )}
 
-          <View style={[rdStyles.bottom, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+          <View style={rdStyles.bottom}>
             <Animated.View style={[aiBtnStyle, { alignItems: "center", gap: 6 }]}>
               <View style={[rdStyles.bigBtn, { backgroundColor: "#8B5CF6" }]}>
                 <Feather name="message-circle" size={22} color="#FFFFFF" />
@@ -1403,14 +1403,25 @@ const rdStyles = StyleSheet.create({
   capHead: { color: "#94A3B8", fontSize: 9, fontWeight: "800", letterSpacing: 1.2, marginBottom: 4 },
   capTag: { color: "#FFFFFF", fontWeight: "800" },
   capLine: { color: "#E2E8F0", fontSize: 13, lineHeight: 18 },
-  bottom: { flexDirection: "row", justifyContent: "space-around", alignItems: "center", paddingVertical: 14, borderTopWidth: 1, borderTopColor: "#1E293B", backgroundColor: "#0F172A" },
+  bottom: {
+    flexDirection: "row",
+    justifyContent: "space-around",
+    alignItems: "center",
+    paddingTop: 16,
+    paddingBottom: 18,
+    borderTopWidth: 1,
+    borderTopColor: "#1E293B",
+    backgroundColor: "#0F172A",
+    flexShrink: 0,
+    minHeight: 110,
+  },
   bigBtn: {
-    width: 64, height: 64, borderRadius: 999,
+    width: 60, height: 60, borderRadius: 999,
     alignItems: "center", justifyContent: "center",
     shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 4 },
     elevation: 4,
   },
-  bigBtnLabel: { color: "#E2E8F0", fontSize: 11, fontWeight: "700" },
+  bigBtnLabel: { color: "#E2E8F0", fontSize: 11, fontWeight: "700", marginTop: 2 },
   // CC toggle in topbar
   ccBtn: {
     paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8,
